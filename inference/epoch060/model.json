@@ -1,0 +1,361 @@
+{
+  "step": 425580,
+  "epoch": 60,
+  "elements": [
+    1,
+    6,
+    7,
+    8,
+    9,
+    15,
+    16,
+    17,
+    35,
+    53
+  ],
+  "heads": {
+    "spice": {
+      "mean_per_atom_eV": -4.400509504680173,
+      "e0_eV": {
+        "35": -70045.28385080204,
+        "6": -1030.5671648271828,
+        "17": -12522.649269035726,
+        "9": -2715.318528602957,
+        "1": -13.571964772646918,
+        "53": -8102.524593409054,
+        "7": -1486.3750255780376,
+        "8": -2043.933693071156,
+        "15": -9287.407133426237,
+        "16": -10834.4844708122
+      },
+      "output_scale_in_weights": 1.0749037265777588
+    },
+    "omc": {
+      "mean_per_atom_eV": 0.0,
+      "e0_eV": {
+        "1": -3.587706635269293,
+        "6": -7.929952987898245,
+        "7": -6.98628691275559,
+        "8": -5.3644145446328295,
+        "9": -3.253172070471929,
+        "15": -6.598888268424734,
+        "16": -4.002624870451507,
+        "17": -2.4461726580444276,
+        "35": -2.133666016084686,
+        "53": -1.4615057482036533
+      },
+      "output_scale_in_weights": 0.10981786996126175
+    }
+  },
+  "model_config": {
+    "independent_density": "off",
+    "independent_density_seed": 92001,
+    "independent_density_coeff_sha256": "",
+    "fixed_degree_scale": null,
+    "cutoff": 6.0,
+    "num_rbf": 10,
+    "full_lmax3": false,
+    "full_lmax3_seed": 2026111501,
+    "full_lmax3_asset_sha256": "",
+    "internal_lmax3": false,
+    "internal_lmax4": false,
+    "internal_lmax3_seed": 2026121001,
+    "internal_lmax3_asset_sha256": "",
+    "radial_product_gate": false,
+    "radial_product_gate_seed": 86001,
+    "path_fusion": "route",
+    "first_path_fusion": false,
+    "parity_gate_inputs": false,
+    "selective_112": false,
+    "selective_222": false,
+    "coupling_gate": "off",
+    "coupling_gate_seed": 0,
+    "edge_mask": "off",
+    "typed_edge_mask": [],
+    "aa_mask": "off",
+    "aa_gate": "off",
+    "aa_gate_seed": 0,
+    "gate_joint": false,
+    "scalar_bias": false,
+    "gate_joint_seed": 0,
+    "hidden_dim": 64,
+    "num_layers": 2,
+    "num_atom_types": 100,
+    "atom_types_map": [
+      1,
+      6,
+      7,
+      8,
+      9,
+      15,
+      16,
+      17,
+      35,
+      53
+    ],
+    "use_L1": true,
+    "use_L2": true,
+    "use_density_product": false,
+    "density_product_seed": 2026110201,
+    "use_parity": true,
+    "parity_mode": "natural",
+    "node_initialization_impl": "legacy",
+    "esen_initialization_seed": 20261015,
+    "esen_edge_channels": 128,
+    "esen_num_distance_basis": 512,
+    "esen_distance_function": "gaussian",
+    "esen_use_envelope": false,
+    "esen_max_num_elements": 100,
+    "initialization_joint_norm": "off",
+    "preembedding_degree": true,
+    "block_joint_norm": true,
+    "block_joint_norm_second_only": false,
+    "norm_unified_eps": false,
+    "norm_fp64": false,
+    "true_radial_distance": false,
+    "unit_direction": false,
+    "stable_bessel": false,
+    "geometric_preembedding_high_only": false,
+    "geometric_preembedding": false,
+    "geometric_preembedding_seed": 20261015,
+    "density_update_order": 0,
+    "density_update_seed": 2026111001,
+    "density_coeff_sha256": "",
+    "parity_extension": "off",
+    "parity_extension_seed": 2026110304,
+    "parity_extension_rank": 4,
+    "parity_factorial_radial": "off",
+    "parity_factorial_gate_distance": true,
+    "parity_factorial_terminal_cross": false,
+    "parity_factorial_route_gate": false,
+    "use_gating": true,
+    "use_direct_force": false,
+    "use_zbl": false,
+    "zbl_mode": "additive",
+    "zbl_cutoff_mode": "cordero",
+    "zbl_partition_alpha": 0.4,
+    "zbl_partition_beta": 0.3,
+    "use_les": false,
+    "use_l3": false,
+    "l3_channels": 8,
+    "l3_seed": 2026102601,
+    "les_boundary": "unspecified",
+    "les_sigma": 1.0,
+    "les_dl": 2.0,
+    "les_remove_self_interaction": true,
+    "les_head_seed": 2026102101,
+    "les_max_grid_points": 1000000,
+    "les_max_phase_elements": 16000000,
+    "degree_norm": "smooth_rms",
+    "angular_branch_order": 0,
+    "angular_branch_channels": 8,
+    "angular_branch_fusion": "post_mlp",
+    "correlation_order": 0,
+    "correlation_seed": 2026101501,
+    "correlation_scale_fusion": "coupled",
+    "active_paths": [
+      {
+        "l_in": 0,
+        "l_edge": 0,
+        "l_out": 0,
+        "op": "prod",
+        "active": true
+      },
+      {
+        "l_in": 0,
+        "l_edge": 1,
+        "l_out": 1,
+        "op": "prod",
+        "active": true
+      },
+      {
+        "l_in": 1,
+        "l_edge": 0,
+        "l_out": 1,
+        "op": "prod",
+        "active": true
+      },
+      {
+        "l_in": 0,
+        "l_edge": 2,
+        "l_out": 2,
+        "op": "prod",
+        "active": true
+      },
+      {
+        "l_in": 2,
+        "l_edge": 0,
+        "l_out": 2,
+        "op": "prod",
+        "active": true
+      },
+      {
+        "l_in": 1,
+        "l_edge": 1,
+        "l_out": 0,
+        "op": "dot",
+        "active": true
+      },
+      {
+        "l_in": 1,
+        "l_edge": 1,
+        "l_out": 1,
+        "op": "cross",
+        "active": true
+      },
+      {
+        "l_in": 1,
+        "l_edge": 1,
+        "l_out": 2,
+        "op": "outer",
+        "active": true
+      },
+      {
+        "l_in": 2,
+        "l_edge": 1,
+        "l_out": 1,
+        "op": "mat_vec",
+        "active": true
+      },
+      {
+        "l_in": 1,
+        "l_edge": 2,
+        "l_out": 1,
+        "op": "vec_mat",
+        "active": true
+      },
+      {
+        "l_in": 2,
+        "l_edge": 2,
+        "l_out": 0,
+        "op": "double_dot",
+        "active": true
+      },
+      {
+        "l_in": 2,
+        "l_edge": 2,
+        "l_out": 2,
+        "op": "mat_mul_sym",
+        "active": true
+      },
+      {
+        "l_in": 1,
+        "l_edge": 2,
+        "l_out": 2,
+        "op": "vec_cross_tensor",
+        "active": true
+      },
+      {
+        "l_in": 2,
+        "l_edge": 1,
+        "l_out": 2,
+        "op": "tensor_cross_vector",
+        "active": true
+      },
+      {
+        "l_in": 2,
+        "l_edge": 2,
+        "l_out": 1,
+        "op": "tensor_commutator",
+        "active": true
+      }
+    ],
+    "block_impls": {},
+    "outer_impl": 1,
+    "mat_mul_sym_impl": 1,
+    "gating_impl": 1,
+    "legacy_extras": {},
+    "layers": [
+      {
+        "node_lmax_in": 2,
+        "edge_lmax": 4,
+        "message_lmax": 4,
+        "density_lmax": 4,
+        "node_lmax_out": 2,
+        "correlation": 3,
+        "product_lmax": [
+          4,
+          4,
+          2
+        ],
+        "node_channels": [
+          64,
+          64,
+          64
+        ],
+        "density_channels": [
+          64,
+          64,
+          64,
+          64,
+          64
+        ],
+        "path_radial": true,
+        "eqffn": "off"
+      },
+      {
+        "node_lmax_in": 2,
+        "edge_lmax": 4,
+        "message_lmax": 4,
+        "density_lmax": 4,
+        "node_lmax_out": 0,
+        "correlation": 3,
+        "product_lmax": [
+          4,
+          4,
+          0
+        ],
+        "node_channels": [
+          64
+        ],
+        "density_channels": [
+          64,
+          64,
+          64,
+          64,
+          64
+        ],
+        "path_radial": true,
+        "eqffn": "off"
+      }
+    ],
+    "coupling": null,
+    "message_coupling": null,
+    "product_coupling": null,
+    "product_tree": {
+      "2": [
+        1,
+        1
+      ],
+      "3": [
+        2,
+        1
+      ]
+    },
+    "gate": {
+      "enabled": true,
+      "lmax": 2,
+      "include_pseudo": false
+    },
+    "geometry_init": {
+      "enabled": true,
+      "lmax": 2,
+      "channels": [
+        64,
+        64,
+        64
+      ],
+      "update_scalar": false
+    },
+    "joint_norm_eps": 1e-06,
+    "edge_lmax": 2,
+    "correlation": 2
+  },
+  "cutoff_angstrom": 6.0,
+  "units": {
+    "energy": "eV",
+    "length": "angstrom",
+    "forces": "eV/angstrom",
+    "stress": "eV/angstrom^3"
+  }
+}

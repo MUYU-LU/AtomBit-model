@@ -2,6 +2,10 @@
 
 Equivariant interatomic potential with configurable angular couplings, density products, node updates and energy readouts. Forces and stress are computed from energy derivatives.
 
+## Pretrained inference
+
+[AtomBit-OFF-OMC-60M](https://github.com/MUYU-LU/AtomBit-model/releases/tag/AtomBit-OFF-OMC-60M) provides the epoch 60 weights and a standalone ZIP. See the [inference guide](inference/epoch060/README.md) for native SPICE and OMC prediction, the ASE calculator and optional fused Gain inference for periodic OMC on CUDA compute capability 12.0.
+
 ## Quick start
 
 Use Python 3.10 or newer. From the repository root run
