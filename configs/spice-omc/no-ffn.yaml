@@ -1,0 +1,43 @@
+model:
+  atom_types_map: [1, 6, 7, 8, 9, 15, 16, 17, 35, 53]
+  parity_mode: natural
+  cutoff: 6.0
+  hidden_dim: 64
+  num_rbf: 10
+  degree_norm: smooth_rms
+  fixed_degree_scale: null
+  block_joint_norm: true
+  joint_norm_eps: 1.0e-6
+  norm_fp64: false
+  geometry_init:
+    enabled: true
+    lmax: 2
+    channels: [64, 64, 64]
+    update_scalar: false
+  preembedding_degree: true
+  gate: {enabled: true, lmax: 2, include_pseudo: false}
+  path_fusion: route
+  product_tree: {2: [1, 1], 3: [2, 1]}
+  layers:
+    - node_lmax_in: 2
+      edge_lmax: 4
+      message_lmax: 4
+      density_lmax: 4
+      node_lmax_out: 2
+      correlation: 3
+      product_lmax: [4, 4, 2]
+      node_channels: [64, 64, 64]
+      density_channels: [64, 64, 64, 64, 64]
+      path_radial: true
+      eqffn: "off"
+    - node_lmax_in: 2
+      edge_lmax: 4
+      message_lmax: 4
+      density_lmax: 4
+      node_lmax_out: 0
+      correlation: 3
+      product_lmax: [4, 4, 0]
+      node_channels: [64]
+      density_channels: [64, 64, 64, 64, 64]
+      path_radial: true
+      eqffn: "off"

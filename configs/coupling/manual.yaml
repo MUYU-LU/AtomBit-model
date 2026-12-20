@@ -1,0 +1,20 @@
+model:
+  hidden_dim: 16
+  num_rbf: 10
+  parity_mode: natural
+  geometry_init: {enabled: true, lmax: 2}
+  layers:
+    - edge_lmax: 2
+      node_lmax_out: 2
+      message_coupling:
+        mode: manual
+        include: [[0, 0, 0], [0, 1, 1], [0, 2, 2], [1, 1, 0], [1, 1, 2], [2, 2, 0]]
+      product_coupling:
+        order_2: {mode: auto, exclude: [[2, 2, 2]]}
+    - edge_lmax: 4
+      node_lmax_out: 0
+      correlation: 2
+      product_lmax: [4, 0]
+      gate: {lmax: 1}
+      product_coupling:
+        order_2: {mode: manual, include: [[1, 1, 0], [4, 4, 0]]}

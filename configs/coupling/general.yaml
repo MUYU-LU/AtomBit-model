@@ -1,0 +1,15 @@
+model:
+  # Edit edge_lmax to raise/lower all unspecified angular limits together.
+  # correlation is independent. Both values can be overridden per layer.
+  edge_lmax: 6
+  correlation: 3
+  hidden_dim: 16
+  num_rbf: 10
+  cutoff: 6.0
+  parity_mode: natural
+  geometry_init: {enabled: true, update_scalar: false}
+  gate: {enabled: true}
+  path_fusion: route
+  layers:
+    - {}
+    - node_lmax_out: 0

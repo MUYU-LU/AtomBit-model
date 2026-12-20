@@ -1,0 +1,36 @@
+model:
+  num_layers: 4
+  cutoff: 6.0
+  layers:
+    - edge_lmax: 4
+      message_lmax: 4
+      density_lmax: 4
+      node_lmax_out: 2
+      correlation: 3
+      product_lmax: [4, 2, 0]
+      node_channels: [256, 128, 64]
+      density_channels: [128, 64, 32, 16, 8]
+    - edge_lmax: 4
+      message_lmax: 3
+      density_lmax: 3
+      node_lmax_out: 2
+      correlation: 3
+      product_lmax: [3, 2, 0]
+      node_channels: [256, 128, 64]
+      density_channels: [128, 64, 32, 16]
+    - edge_lmax: 3
+      message_lmax: 3
+      density_lmax: 3
+      node_lmax_out: 2
+      correlation: 2
+      product_lmax: [3, 2]
+      node_channels: [256, 128, 64]
+      density_channels: [128, 64, 32, 16]
+    - edge_lmax: 3
+      message_lmax: 3
+      density_lmax: 3
+      node_lmax_out: 0
+      correlation: 2
+      product_lmax: [3, 0]
+      node_channels: [256]
+      density_channels: [128, 64, 32, 16]

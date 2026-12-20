@@ -1,0 +1,29 @@
+# Reference hyperparameters for the historical two-head run.
+# This describes a training schedule, not an input file for the single-head CLI.
+architecture: no-ffn.yaml
+dtype: float32
+optimizer: {name: Adam, weight_decay: 5.0e-10, clip_grad_norm: 1.0}
+global_batch: {spice: 128, omc: 16}
+seed: 123
+omc_seed: 2026121306
+loss:
+  energy: per_atom_mse
+  force: component_mse
+  stress: normalized_component_mse
+  omc_stress_component_rms: 0.0012402488857073703
+head_scales: {spice_force: 1.0749037267150103, omc_force: 0.10981787312744645}
+phases:
+  - epochs: [1, 35]
+    lr: 0.001
+    weights: &initial {spice_energy: 40, spice_force: 1000, omc_energy: 5, omc_force: 125, omc_stress: 1}
+  - epochs: [36, 40]
+    lr: 0.0002
+    weights: *initial
+  - epochs: [41, 50]
+    lr: 0.0002
+    weights: &final {spice_energy: 200, spice_force: 1000, omc_energy: 25, omc_force: 125, omc_stress: 1}
+  - epochs: [51, 60]
+    lr: 0.0002
+    schedule: cosine_per_step
+    final_lr: 0.0
+    weights: *final

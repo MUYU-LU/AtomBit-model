@@ -1,0 +1,40 @@
+model:
+  hidden_dim: 16
+  cutoff: 4.5
+  num_rbf: 10
+  parity_mode: full
+  degree_norm: smooth_rms
+  block_joint_norm: true
+  path_fusion: route
+  geometry_init:
+    enabled: true
+    lmax: 4
+    channels: [16, 12, 8, 6, 4]
+    update_scalar: false
+  gate: {enabled: true, include_pseudo: true}
+  product_tree:
+    2: [1, 1]
+    3: [2, 1]
+    4: [2, 2]
+  product_coupling:
+    order_2: {mode: auto, restriction: l1_le_l2}
+    order_3: {mode: auto, restriction: null}
+    order_4: {mode: auto, restriction: null}
+  layers:
+    - edge_lmax: 4
+      node_lmax_out: 3
+      node_channels: [16, 10, 8, 4]
+      density_channels: [16, 12, 8, 6, 4]
+      correlation: 4
+      product_lmax: [4, 3, 2, 1]
+    - edge_lmax: 3
+      node_lmax_out: 0
+      node_channels: [12]
+      density_channels: [12, 8, 6, 4]
+      correlation: 4
+      product_lmax: [3, 2, 1, 0]
+      product_tree: {4: [3, 1]}
+      path_fusion: route_gate
+      message_coupling:
+        mode: auto
+        exclude: [[2, 2, 2], [3, 3, 2]]
