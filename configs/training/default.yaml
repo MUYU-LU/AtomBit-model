@@ -1,0 +1,65 @@
+# Supply split-tagged SQLite files as described in training/pipeline.md.
+model: scalable-model.yaml
+output_dir: ../../outputs/spice-omc/two-stage
+cache: {directory: ../../outputs/spice-omc/cache, shard_size: 2048}
+graph: {backend: matscipy}
+datasets:
+  spice:
+    format: spice_sqlite
+    path: ../../data/spice.sqlite
+    periodic: false
+    loss: {energy: 40, forces: 1000}
+    targets: [energy, forces]
+    e0: zero  # The source already contains residual energies.
+    # Inference only. Match these to the offsets removed from your input file.
+    source_e0:
+      1: -13.571964772646918
+      6: -1030.5671648271828
+      7: -1486.3750255780376
+      8: -2043.933693071156
+      9: -2715.318528602957
+      15: -9287.407133426237
+      16: -10834.4844708122
+      17: -12522.649269035726
+      35: -70045.28385080204
+      53: -8102.524593409054
+    center_energy: true
+    force_scale: rms
+    global_batch_size: 128
+    seed: 123
+  omc:
+    format: omc_sqlite
+    path: ../../data/omc.sqlite
+    periodic: true
+    loss: {energy: 5, forces: 125, stress: 1}
+    targets: [energy, forces, stress]
+    # Fixed elemental references from the released OMC head, in eV.
+    e0:
+      1: -3.587706635269293
+      6: -7.929952987898245
+      7: -6.98628691275559
+      8: -5.3644145446328295
+      9: -3.253172070471929
+      15: -6.598888268424734
+      16: -4.002624870451507
+      17: -2.4461726580444276
+      35: -2.133666016084686
+      53: -1.4615057482036533
+    center_energy: false
+    force_scale: 0.10981787312744645
+    stress_scale: 0.0012402488857073703
+    global_batch_size: 16
+    seed: 2026121306
+sampling: {epoch_reference: spice, cycle_secondary: true, shuffle: true}
+loader: {num_workers: 2, pin_memory: true, prefetch_factor: 2}
+acceleration: {model_fusion: auto, cuda_graph: true, buckets: 2, compact: false}
+training:
+  device: cuda
+  seed: 123
+  weight_decay: 5.0e-10
+  clip_grad_norm: 1.0
+  epochs: 60
+  lr: 0.001
+  # First 2/3 of updates use the weights above. Increase energy only thereafter.
+  # Set force_fraction to e.g. 0.5 to switch halfway through the run.
+  two_stage: {force_fraction: 0.6666666666666666, energy_multiplier: 5}

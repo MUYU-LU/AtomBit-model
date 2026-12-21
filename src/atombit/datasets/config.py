@@ -120,5 +120,26 @@ def recipe(path):
         if any(type(options.get(k, False)) is not bool for k in keys):
             raise ValueError(f"expected true/false for {keys}")
     only(cfg.setdefault("training", {}), "epochs lr seed clip_grad_norm weight_decay device "
-         "grad_accum save_every_steps phases")
+         "grad_accum save_every_steps phases two_stage")
+    training = cfg["training"]
+    if "two_stage" in training:
+        if "phases" in training:
+            raise ValueError("choose training.two_stage or explicit phases")
+        positive(training.get("epochs"))
+        lr = training.get("lr")
+        if type(lr) not in (float, int) or not 0 < lr < math.inf:
+            raise ValueError("two_stage needs a finite positive training.lr")
+        opts = training["two_stage"]
+        only(opts, "force_fraction energy_multiplier")
+        fraction = opts.setdefault("force_fraction", 2 / 3)
+        multiplier = opts.setdefault("energy_multiplier", 5.)
+        if type(fraction) not in (float, int) or not 0 < fraction < 1:
+            raise ValueError("force_fraction must be strictly between 0 and 1")
+        if type(multiplier) not in (float, int) or not 1 <= multiplier < math.inf:
+            raise ValueError("energy_multiplier must be finite and at least 1")
+        for name, d in sources.items():
+            for key in ("energy", "forces"):
+                w = d.get("loss", {}).get(key, 1.)
+                if key not in d["targets"] or type(w) not in (int, float) or not 0 < w < math.inf:
+                    raise ValueError(f"{name}: two_stage requires positive energy and forces weights")
     return cfg, model
