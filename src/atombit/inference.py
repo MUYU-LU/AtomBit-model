@@ -18,7 +18,7 @@ from .multihead import MultiHeadAtomBit
 from .prediction import predict
 
 
-def _restore(path, head):
+def _restore(path, head, energy_mode):
     data = torch.load(path, map_location="cpu", weights_only=True)
     if "contract" not in data:
         if "format_version" not in data:
@@ -27,6 +27,8 @@ def _restore(path, head):
             raise ValueError("Native single-head checkpoints use head='single'")
         owner, info = load_checkpoint(path)
         meta = info["metadata"]
+        if energy_mode == "total" and info.get("training_config", {}).get("energy_weight") == 0:
+            raise ValueError("No energy supervision. Request energy_mode='core'")
         mode = meta.get("energy_mode", "residual")
         ref = meta.get("e0_values") or {}
         if mode == "raw":
@@ -46,6 +48,9 @@ def _restore(path, head):
     owner = (MultiHeadAtomBit(cfg) if len(names)==2 else AtomBit(cfg)).float()
     owner.load_state_dict(data["model"], strict=True)
     stats = data["stats"][d["name"]]
+    if energy_mode == "total" and (not stats.get("counts", [1])[0] or
+            not data.get("energy_supervised", {}).get(d["name"], True)):
+        raise ValueError("No energy supervision. Request energy_mode='core'")
     source = data.get("source_formats", {}).get(d["name"])
     graph = data.get("graph", {})
     if graph.get("cutoff", cfg.cutoff) != cfg.cutoff:
@@ -56,7 +61,9 @@ def _restore(path, head):
     ref = stats["e0"]
     # Older workflows omitted the source format. Zero stored offsets alone
     # cannot distinguish raw targets from externally shifted labels.
-    residual = source == "spice_sqlite" or (source is None and not any(ref.values()))
+    custom = d.get("energy_key", "dft_total_energy") != "dft_total_energy"
+    residual = source == "spice_sqlite" or (custom and not any(ref.values())) or (
+        source is None and not any(ref.values()))
     if "source_e0" in d:
         if any(ref.values()):
             raise ValueError("Ambiguous source and fitted offsets")
@@ -76,7 +83,7 @@ class Predictor:
             raise ValueError("Choose backend auto/native and energy_mode total/core")
         self.device = torch.device(device)
         with torch.random.fork_rng(devices=[]):
-            owner, self.head, ref, shift, default, missing = _restore(checkpoint, head)
+            owner, self.head, ref, shift, default, missing = _restore(checkpoint, head, energy_mode)
         if owner.cfg.use_direct_force or owner.cfg.use_les or owner.cfg.use_zbl:
             raise ValueError("Expected a conservative local checkpoint without LES, ZBL or direct forces")
         if source_e0 is not None:

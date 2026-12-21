@@ -122,6 +122,35 @@ class GenericInference(unittest.TestCase):
         self.assertEqual(Predictor(self.path, neighbors="ase")(self.atoms), pred)
         with self.assertRaisesRegex(ValueError, "External E0"):
             Predictor(self.path, source_e0=ref)
+        state["energy_supervised"] = {"sample":False}
+        torch.save(state, self.path)
+        with self.assertRaisesRegex(ValueError, "No energy supervision"):
+            Predictor(self.path)
+        result = Predictor(self.path, neighbors="ase", energy_mode="core")(self.atoms)
+        self.assertEqual(result["energy_eV"], native["model_energy_eV"])
+        del state["energy_supervised"]
+        del state["contract"]["domains"][0]["source_e0"]
+        state["contract"]["domains"][0]["energy_key"] = "formation_energy"
+        state["source_formats"]["sample"] = "spice_hdf5"
+        torch.save(state, self.path)
+        with self.assertRaisesRegex(ValueError, "source E0"):
+            Predictor(self.path)
+
+    def test_resume_with_external_reference(self):
+        from atombit.runtime.workflow import _setup, _contract
+        cfg, model = recipe(ROOT/"configs/training/spice-omc.yaml")
+        manifest = dict(identity="same", stats={"spice":{"force_rms":1.}})
+        contract = _contract(cfg, model, manifest)
+        previous = contract["domains"][0].pop("source_e0")
+        net = MultiHeadAtomBit(model)
+        state = dict(contract=contract, model=net.state_dict())
+        torch.save(state, self.path)
+        _, new, _ = _setup(cfg, model, manifest, "cpu", self.path)
+        self.assertEqual(new["domains"][0]["source_e0"], previous)
+        new["domains"][0]["source_e0"]["1"] += 1.
+        torch.save(dict(state, contract=new), self.path)
+        with self.assertRaisesRegex(ValueError, "checkpoint mismatch"):
+            _setup(cfg, model, manifest, "cpu", self.path)
 
     @unittest.skipUnless(importlib.util.find_spec("matscipy"), "needs matscipy")
     def test_real_training_checkpoint(self):

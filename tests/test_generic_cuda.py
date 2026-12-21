@@ -43,7 +43,7 @@ class GenericCUDA(unittest.TestCase):
         def sample(*shape):
             return torch.randn(*shape, device="cuda", requires_grad=True)
         i, j = [torch.tensor(x, device="cuda") for x in ([1,0,2,0],[2,1,0,1])]
-        for w,k,o in ((13,3,7),(64,5,9),(128,7,11),(256,5,13)):
+        for w,k,o in ((13,3,7),(64,5,9),(128,7,11),(256,5,13),(256,17,17)):
             with self.subTest(width=w, k=k, o=o):
                 args = (sample(3,2,k,w),sample(4,2,o,k),sample(4,w),sample(4,2),sample(4,w))
                 def native(x,m,r,c,g):
@@ -59,6 +59,27 @@ class GenericCUDA(unittest.TestCase):
         print("gate", self.compare(gate, lambda x,y,a,b: fusion.project_gate(
               (x,y),(a,b),i,j,(False,True)), args),flush=True)
         self.assertIsNone(fusion.project_gate((sample(3,3,257),),(sample(4,3),),i,j))
+
+    def test_compiler_fallback(self):
+        from triton.runtime.errors import OutOfResources
+        def fail():
+            return OutOfResources(2, 1, "synthetic compiler limit")
+        def tensor(*shape):
+            return torch.randn(*shape, requires_grad=True, device="cuda")
+        i = torch.tensor([1,0,2,0], device="cuda")
+        j = i.roll(1)
+        tensors = tensor(3,2,3,15),tensor(4,2,7,3),tensor(4,15),tensor(4,2),tensor(4,15)
+        x,m,r,c,g = tensors
+        with patch.object(fusion._Gain, "apply", side_effect=fail()), self.assertWarns(RuntimeWarning):
+            self.assertIsNone(fusion.aggregate(*tensors, i, j))
+        with patch.object(fusion._Gain, "apply", side_effect=RuntimeError("kernel fault")):
+            with self.assertRaisesRegex(RuntimeError, "kernel fault"):
+                fusion.aggregate(*tensors, i, j)
+        def native(x,m,r,c,g):
+            v = (m @ x[j]) * (r[:,None,:]/math.sqrt(15)*c[:,:,None]*g[:,None,:]).unsqueeze(2)
+            return v.new_zeros((3,2,7,15)).index_add(0, i, v)
+        with patch.object(message_grad, "_launch", side_effect=fail()), self.assertWarns(RuntimeWarning):
+            self.compare(native, lambda *ts: fusion.aggregate(*ts,i,j,derivatives=True),tensors)
 
     def test_network(self):
         from ase import Atoms

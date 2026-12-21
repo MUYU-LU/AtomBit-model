@@ -1,5 +1,6 @@
 """Optional Triton training forwards. VJPs retain the force/stress loss graph."""
 import math
+import warnings
 from functools import lru_cache
 
 import torch
@@ -35,6 +36,21 @@ def _kernels():
     return _triton
 
 
+@lru_cache(None)
+def compile_errors():
+    # Only failures before a kernel launches can safely use a native retry.
+    try:
+        from triton.compiler.errors import CompilationError
+        from triton.runtime.errors import OutOfResources, PTXASError
+    except (ImportError, OSError):
+        return ()
+    return (CompilationError, OutOfResources, PTXASError)
+
+
+def fallback(exc):
+    warnings.warn(f"Triton {type(exc).__name__}: using native PyTorch", RuntimeWarning, stacklevel=2)
+
+
 def _eligible(x, center, nbr):
     return (x.is_cuda and x.dtype == torch.float32 and torch.version.cuda is not None
             and 0 < center.numel() <= 2**30 // 384 and x.shape[0] > 0
@@ -56,7 +72,7 @@ def tile(width):
 
 def packed_args(x, maps):
     k, w = x.shape[-2:]
-    return (maps.shape[1], maps.shape[2], k, w, tile(k) if k > 8 else 1 << (k-1).bit_length(),
+    return (maps.shape[1], maps.shape[2], k, w, 1 << (k-1).bit_length(),
             tile(w), 1 / math.sqrt(w))
 
 
@@ -82,6 +98,14 @@ class _TypeProjection(torch.autograd.Function):
 
 
 def project_gate(xs, angles, center, nbr, pseudo=None):
+    try:
+        return _project_gate(xs, angles, center, nbr, pseudo)
+    except compile_errors() as exc:
+        fallback(exc)
+        return None
+
+
+def _project_gate(xs, angles, center, nbr, pseudo):
     """Preserve endpoint-major order and square pseudoscalar projections."""
     if not xs or not _eligible(xs[0], center, nbr):
         return None
@@ -121,10 +145,12 @@ def aggregate(x, maps, radial, coeff, gate, center, nbr, *, derivatives=False):
             and all(t.stride(1) == 1 and t.shape[1] <= t.stride(0) and e*t.stride(0) < 2**30
                     for t in (radial, coeff, gate))
             and max(x.numel(), maps.numel(), x.shape[0]*p*o*w) < 2**30):
-        if derivatives:
-            from .message_grad import FusedMessage
-            return FusedMessage.apply(x, maps, radial, coeff, gate, center, nbr)
-        return _Gain.apply(x, maps, radial, coeff, gate, center, nbr)
+        from .message_grad import FusedMessage
+        try:
+            op = FusedMessage if derivatives else _Gain
+            return op.apply(x, maps, radial, coeff, gate, center, nbr)
+        except compile_errors() as exc:
+            fallback(exc)
     return None
 
 

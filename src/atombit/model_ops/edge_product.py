@@ -1,7 +1,7 @@
 """Packed STF maps times node channels. Derivatives stay bilinear at every order."""
 import torch
 
-from .fusion import _kernels, tile
+from .fusion import _kernels, tile, compile_errors, fallback
 
 
 def contract(maps, values):
@@ -37,9 +37,13 @@ class _Mix(torch.autograd.Function):
             return m @ x
         o, k = m.shape[-2:]
         out = x.new_empty((*m.shape[:2], o, x.shape[-1]))
-        with torch.cuda.device(m.device):
-            _kernels().edge_mix[(m.shape[0]*m.shape[1],)](
-                m, x, out, o, k, transposed, x.shape[-1], tile(x.shape[-1]), num_warps=1)
+        try:
+            with torch.cuda.device(m.device):
+                _kernels().edge_mix[(m.shape[0]*m.shape[1],)](
+                    m, x, out, o, k, transposed, x.shape[-1], tile(x.shape[-1]), num_warps=1)
+        except compile_errors() as exc:
+            fallback(exc)
+            return m @ x
         return out
 
     @staticmethod
@@ -58,9 +62,13 @@ class _Rows(torch.autograd.Function):
             return a @ b.mT
         o, k = a.shape[-2], b.shape[-2]
         out = a.new_empty((*a.shape[:2], o, k))
-        with torch.cuda.device(a.device):
-            _kernels().edge_rows[(a.shape[0]*a.shape[1],)](
-                a, b, out, o, k, a.shape[-1], tile(a.shape[-1]), num_warps=1)
+        try:
+            with torch.cuda.device(a.device):
+                _kernels().edge_rows[(a.shape[0]*a.shape[1],)](
+                    a, b, out, o, k, a.shape[-1], tile(a.shape[-1]), num_warps=1)
+        except compile_errors() as exc:
+            fallback(exc)
+            return a @ b.mT
         return out
 
     @staticmethod
