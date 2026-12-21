@@ -83,10 +83,11 @@ def records(path, split, spec):
             yield _atoms(atoms, f"{split}/{i}")
     elif kind == "ase_db":
         from ase.db import connect
-        for row in connect(str(path), use_lock_file=False).select(sort="id"):
-            atoms = row.toatoms()
-            atoms.info.update(row.key_value_pairs)
-            atoms.info.update(dict(row.data))
-            yield _atoms(atoms, f"{split}/{row.id}")
+        with connect(str(path), type="db", use_lock_file=False) as db:
+            for row in db.select(sort="id"):
+                atoms = row.toatoms()
+                atoms.info.update(row.key_value_pairs)
+                atoms.info.update(dict(row.data))
+                yield _atoms(atoms, f"{split}/{row.id}")
     else:
         raise ValueError(f"unknown source format {kind}")

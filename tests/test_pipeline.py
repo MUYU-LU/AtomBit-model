@@ -83,10 +83,11 @@ class Pipeline(unittest.TestCase):
         for split, values in (("train", [1.,2.,3.]), ("test", [800.])):
             path = self.root/(split+".db")
             d["splits"][split] = path
-            for v in values:
-                a = Atoms("HH", positions=[[0,0,0],[.7+v/1000,0,0]])
-                connect(str(path)).write(a, data=dict(energy=v, forces=np.ones((2,3))*v,
-                                                       forces_mask=np.eye(2,3,dtype=bool)))
+            with connect(str(path)) as db:
+                for v in values:
+                    a = Atoms("HH", positions=[[0,0,0],[.7+v/1000,0,0]])
+                    db.write(a, data=dict(energy=v, forces=np.ones((2,3))*v,
+                                          forces_mask=np.eye(2,3,dtype=bool)))
         manifest = prepare(cfg, model)
         self.assertAlmostEqual(manifest["stats"]["spice"]["e0"]["1"], 1.)
         self.assertEqual(manifest["stats"]["spice"]["counts"], [3,6,0])
