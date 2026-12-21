@@ -70,7 +70,7 @@ def recipe(path):
             else:
                 suffix = {"extxyz":"extxyz","ase_db":"db","hdf5":"h5","spice_hdf5":"h5"}[d["format"]]
                 d["splits"] = {s: p/f"{s}.{suffix}" for s in ("train","validation","test")
-                               if (p/f"{s}.{suffix}").is_file()}
+                               if s == "train" or (p/f"{s}.{suffix}").is_file()}
         splits = d.get("splits", {})
         if d["format"] != "cache" and ("train" not in splits or set(splits)-{"train","validation","test"}):
             raise ValueError(f"{name}: supply train and optional validation/test files")

@@ -33,6 +33,10 @@ class Pipeline(unittest.TestCase):
         self.assertEqual([p[1] for p in schedule], [7093*n for n in (35,40,50,60)])
         self.assertEqual(schedule[0][4]["spice"].energy_shift, 2.)
         self.assertEqual(schedule[0][4]["omc"].energy_shift, 0.)
+        released = json.loads((ROOT.parents[1]/"inference/epoch060/model.json").read_text())
+        self.assertEqual({str(k): v for k,v in cfg["datasets"]["omc"]["e0"].items()},
+                         released["heads"]["omc"]["e0_eV"])
+        self.assertEqual(schedule[0][4]["omc"].stress_scale, 0.0012402488857073703)
         self.assertEqual(schedule[2][4]["omc"].energy, 25.)
         self.assertEqual(schedule[-1][3], 0.)
         self.assertEqual(recipe(ROOT/"single.yaml")[0]["graph"]["backend"], "matscipy")

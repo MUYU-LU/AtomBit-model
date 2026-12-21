@@ -2,13 +2,14 @@
 import json
 import math
 import os
+from datetime import timedelta
 from pathlib import Path
 
 import torch
 import torch.distributed as dist
 
 from .. import AtomBit
-from ..datasets.cache import CachedGraphs, open_cache, encode
+from ..datasets.cache import CachedGraphs, open_cache, encode, digest
 from ..datasets.config import only, positive, recipe
 from ..datasets.loader import make_loader, plan_for
 from ..datasets.sampler import GlobalBatches
@@ -150,6 +151,9 @@ def _train(cfg, manifest, net, contract, state, device, rank, world, folder, lim
             for name, runner in runners.items():
                 for _ in range(accumulation):
                     entry = next(streams[name])
+                    if not any(w and n for w, n in zip(
+                            (runner.loss.energy, runner.loss.force, runner.loss.stress), entry.totals)):
+                        raise ValueError(f"{name}: no supervised labels in global batch {i}")
                     _, local = runner.backward(entry.batch, totals=entry.totals)
                     loss += local
             reduce_gradients(net)
@@ -182,13 +186,15 @@ def run(config, *, checkpoint=None, split=None, output_dir=None, max_steps=None)
         torch.cuda.set_device(int(os.getenv("LOCAL_RANK", 0)))
         torch.backends.cuda.matmul.allow_tf32 = False
     if world > 1:
-        dist.init_process_group("nccl" if kind == "cuda" else "gloo")
+        dist.init_process_group("nccl" if kind == "cuda" else "gloo", timeout=timedelta(hours=2))
     try:
         manifest = open_cache(cfg, model, verify=rank==0, check_sources=rank==0)
         net, contract, state = _setup(cfg, model, manifest, device, checkpoint)
         if world > 1:
             inputs = [None]*world
-            dist.all_gather_object(inputs, (contract, state.get("step", 0)))
+            execution = (cfg["training"], cfg["acceleration"], split, max_steps,
+                         digest(Path(checkpoint)) if checkpoint else None)
+            dist.all_gather_object(inputs, (contract, execution))
             if any(x != inputs[0] for x in inputs):
                 raise ValueError("inconsistent configuration or checkpoint across ranks")
             for tensor in net.state_dict().values():

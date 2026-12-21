@@ -19,10 +19,21 @@ datasets:
     path: ../../data/omc.sqlite
     periodic: true
     targets: [energy, forces, stress]
-    e0: fit
+    # Fixed elemental references from the released OMC head, in eV.
+    e0:
+      1: -3.587706635269293
+      6: -7.929952987898245
+      7: -6.98628691275559
+      8: -5.3644145446328295
+      9: -3.253172070471929
+      15: -6.598888268424734
+      16: -4.002624870451507
+      17: -2.4461726580444276
+      35: -2.133666016084686
+      53: -1.4615057482036533
     center_energy: false
-    force_scale: rms
-    stress_scale: rms
+    force_scale: 0.10981787312744645
+    stress_scale: 0.0012402488857073703
     global_batch_size: 16
     seed: 2026121306
 sampling: {epoch_reference: spice, cycle_secondary: true, shuffle: true}
