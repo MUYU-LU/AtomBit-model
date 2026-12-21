@@ -73,9 +73,38 @@ Preparation streams records to binary shards with NumPy indexes. Each worker map
 
 Only train contributes to statistics. `e0` accepts `zero`, a mapping from atomic numbers to eV, or `fit` for a least-squares fit of structure energies to elemental counts. Inspect `fit_rank` in `statistics.json` before interpreting fitted offsets. `center_energy: true` restores the training mean residual per atom at loss and evaluation time. `force_scale` sets the head output multiplier. `stress_scale` divides the stress error in the loss. Both accept a positive number or `rms` for the observed component RMS and default to 1. Predictions in original energy units require adding the per-atom offset times atom count and the sum of E0 terms to the model output. For pre-subtracted SPICE SQLite data, retain the external elemental references to reconstruct absolute totals.
 
+## Two-stage training
+
+Use [default.yaml](../configs/training/default.yaml) for new SPICE + OMC experiments. Check input paths and the atomic references below before preparing the data. The recipe uses the scalable architecture, the D feed-forward blocks, FP32, automatic model fusion and CUDA Graph replay with two buckets. Use the same acceleration settings for cost comparisons.
+
+```sh
+python training/prepare.py --config configs/training/default.yaml
+torchrun --standalone --nproc-per-node=4 training/train.py --config configs/training/default.yaml
+```
+
+The schedule also works with a single dataset. Define the initial weights in each dataset's `loss` mapping and set these training options.
+
+```yaml
+training:
+  epochs: 60
+  lr: 0.001
+  two_stage: {}  # defaults to force_fraction = 2/3 and energy_multiplier = 5
+```
+
+For a halfway switch use `two_stage: {force_fraction: 0.5, energy_multiplier: 5}`. The fraction controls the number of optimizer updates, independent of accumulation and worker count. The switch rounds to the nearest step (ties up), keeping at least one step on each side. Each head needs positive energy and force weights. Stress and force weights stay fixed. Set the multiplier to 1 for a constant-weight control with the same learning rate.
+
+| Stage | SPICE energy / force | OMC energy / force / stress |
+| --- | --- | --- |
+| First 2/3 | 40 / 1000 | 5 / 125 / 1 |
+| Last 1/3 | 200 / 1000 | 25 / 125 / 1 |
+
+After `k` completed updates the rate for the next update is `lr * (1 + cos(pi * k / T)) / 2`, with `T` equal to all planned updates. The first update uses the initial rate. The rate reaches zero after the last update. Switching weights keeps Adam state and the same global clock. For a 60-epoch run paused at epoch 10, set `epochs: 60` from the start and stop at the absolute update using `--max-steps`. Setting `epochs: 10` would finish a different cosine curve. Resume requires the same schedule. Existing short recipes without `two_stage` retain constant rates. Explicit `phases` retain their per-phase schedules and cannot be combined with `two_stage`.
+
+Each metrics record includes parameter count, loss weights and the rate used for that update. Two-stage runs add `stage` and `next_lr`, with a checkpoint at the switch. Each `training_cost` window reports the slowest rank's seconds, update count and mean milliseconds per update. On CUDA it also reports the largest single-rank peak allocated bytes and estimated training GPU-hours. Windows include batch loading during updates, kernel compilation and graph capture. They exclude initial cache setup, validation and checkpoint writes. Sum seconds and divide by total steps for a weighted average. Compare equal hardware, batch sizes and data order. Compare validation errors at equal GPU-hours as well as equal steps.
+
 ## Changing the architecture
 
-For a new run, copy the [dual-head recipe](../configs/training/spice-omc.yaml) in its original directory. Set `model: scalable-model.yaml` and choose a new `output_dir`. The [flexible model](../configs/training/scalable-model.yaml) starts with the same paths and state layout as the current FFN model. The epoch 60 recipe still selects its original explicit no-FFN architecture.
+For a new run, copy the [default recipe](../configs/training/default.yaml) in its original directory. Give the run its own `output_dir` and copy the [flexible model](../configs/training/scalable-model.yaml) to the filename you select in `model`. It starts with the same paths and state layout as the current FFN model. The epoch 60 recipe still selects its original explicit no-FFN architecture.
 
 | Setting in the flexible model | What follows automatically |
 | --- | --- |

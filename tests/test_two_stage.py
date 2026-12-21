@@ -4,6 +4,9 @@ import importlib.util
 import io
 import json
 import math
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -71,9 +74,7 @@ class TwoStage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "explicit phases"):
             self.load()
 
-    @unittest.skipUnless(importlib.util.find_spec("ase") and importlib.util.find_spec("matscipy"),
-                         "needs training dependencies")
-    def test_switch_within_epoch_resume_and_logging(self):
+    def prepare_pairs(self):
         from ase import Atoms
         from ase.calculators.singlepoint import SinglePointCalculator
         from ase.io import write
@@ -94,6 +95,28 @@ class TwoStage(unittest.TestCase):
                 frames.append(atoms)
             write(self.root / d["splits"]["train"], frames)
         prepare(*self.load())
+
+    @unittest.skipUnless(os.environ.get("ATOMBIT_TEST_GLOO") == "1", "opt-in two-process CPU test")
+    def test_distributed_windows(self):
+        self.prepare_pairs()
+        del self.cfg["training"]["save_every_steps"]
+        self.load()
+        subprocess.run([sys.executable, "-m", "torch.distributed.run", "--standalone",
+                        "--nproc-per-node=2", str(ROOT/"training/train.py"), "--config", str(self.path)],
+                       check=True, timeout=90)
+        rows = [json.loads(line) for line in (self.root/"whole/metrics.jsonl").read_text().splitlines()]
+        self.assertEqual([r["step"] for r in rows], [2, 3, 4])
+        self.assertEqual([r["training_cost"]["steps"] for r in rows], [2, 1, 1])
+        self.assertEqual([r["stage"] for r in rows], ["force", "force", "energy"])
+        for row in rows:
+            self.assertEqual(row["training_cost"]["world_size"], 2)
+            self.assertGreater(row["training_cost"]["seconds"], 0)
+        self.assertEqual(rows[-1]["next_lr"], 0.)
+
+    @unittest.skipUnless(importlib.util.find_spec("ase") and importlib.util.find_spec("matscipy"),
+                         "needs training dependencies")
+    def test_switch_within_epoch_resume_and_logging(self):
+        self.prepare_pairs()
         partial = self.root / "partial"
         with contextlib.redirect_stdout(io.StringIO()):
             run(self.path)
