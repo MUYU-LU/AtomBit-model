@@ -1,7 +1,7 @@
 """Fused derivatives of the packed, gated edge sum. No training-loop state."""
 import torch
 
-from .fusion import _Gain, _kernels, gain_vjp
+from .fusion import _Gain, _kernels, gain_vjp, packed_args
 
 
 class FusedMessage(_Gain):
@@ -26,10 +26,13 @@ def _launch(x, m, r, c, g, i, j, dy, directions=None):
     vectors = (tuple(t.resolve_neg().contiguous() for t in directions)
                if second else (None,) * 5)
     with torch.cuda.device(x.device):
-        _kernels().message_vjp[(e*p,)](
+        fixed = x.shape[-2:] == (5, 64) and o <= 9
+        op = _kernels().message_vjp if fixed else _kernels().packed_vjp
+        args = (p, o) if fixed else packed_args(x, m)
+        op[(e*p,)](
             x, m, r, c, g, i, j, dy.resolve_neg().contiguous(), *vectors,
             dx, dm, dr, dc, dg, ddy,
-            p, o, r.stride(0), c.stride(0), g.stride(0), second, num_warps=1)
+            *args, r.stride(0), c.stride(0), g.stride(0), second, num_warps=1 if fixed else 4)
     return dx, dm, dr, dc, dg, ddy
 
 

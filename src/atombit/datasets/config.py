@@ -49,7 +49,7 @@ def recipe(path):
         if not isinstance(name, str) or not re.fullmatch("[A-Za-z0-9_-]+", name):
             raise ValueError("invalid dataset name")
         only(d, "format path splits head periodic global_batch_size seed targets e0 energy_key "
-                "check_groups center_energy force_scale stress_scale loss")
+                "check_groups center_energy force_scale stress_scale source_e0 loss")
         d.setdefault("head", name)
         if not isinstance(d["head"], str) or any(type(d.get(k, False)) is not bool
                                                for k in ("check_groups", "center_energy")):
@@ -87,6 +87,15 @@ def recipe(path):
             raise ValueError("e0 must be zero, fit, or an atomic-number mapping")
         if d["format"]=="spice_sqlite" and d["e0"]!="zero":
             raise ValueError("SPICE SQLite already stores residual energy")
+        if "source_e0" in d:
+            ref = d["source_e0"]
+            if not isinstance(ref, dict) or d["e0"] != "zero":
+                raise ValueError("source_e0 is for pre-subtracted targets with e0: zero")
+            d["source_e0"] = {str(int(z)): float(v) for z, v in ref.items()}
+            if (len(ref) != len(d["source_e0"]) or
+                    set(d["source_e0"]) != set(map(str, model.atom_types_map)) or
+                    not all(map(math.isfinite, d["source_e0"].values()))):
+                raise ValueError("source_e0 needs a finite reference for every model element")
         if isinstance(d["e0"], dict):
             numbers = {int(z) for z in d["e0"]}
             if len(numbers) != len(d["e0"]) or not numbers.issubset(model.atom_types_map):

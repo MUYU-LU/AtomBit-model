@@ -1,17 +1,18 @@
 """Packed STF maps times node channels. Derivatives stay bilinear at every order."""
 import torch
 
-from .fusion import _kernels
+from .fusion import _kernels, tile
 
 
 def contract(maps, values):
     # The general model accepts arbitrary angular orders, widths and backends.
     if (maps.is_cuda and torch.version.cuda is not None and maps.ndim == values.ndim == 4
             and maps.dtype == values.dtype == torch.float32 and values.device == maps.device
-            and maps.shape[:2] == values.shape[:2] and maps.shape[-1] == values.shape[-2] == 5
-            and values.shape[-1] == 64 and maps.shape[-2] in (1, 3, 5, 7, 9)
-            and 0 < maps.shape[0]*maps.shape[1] <= (2**30)//(9*64)
-            and maps.is_contiguous() and values.is_contiguous()
+            and maps.shape[:2] == values.shape[:2] and maps.shape[-1] == values.shape[-2]
+            and 1 <= values.shape[-1] <= 256 and all(1 <= n <= 17 for n in maps.shape[-2:])
+            and 0 < max(maps.numel(), values.numel(), maps.shape[0]*maps.shape[1]*
+                        maps.shape[-2]*values.shape[-1]) < 2**30
+            and _dense(maps) and _dense(values)
             and not torch.is_autocast_enabled("cuda")
             and not torch.are_deterministic_algorithms_enabled()
             and not torch.backends.cuda.matmul.allow_tf32
@@ -35,10 +36,10 @@ class _Mix(torch.autograd.Function):
         if not (m.is_cuda and _dense(x) and _dense(m.mT if transposed else m)):
             return m @ x
         o, k = m.shape[-2:]
-        out = x.new_empty((*m.shape[:2], o, 64))
+        out = x.new_empty((*m.shape[:2], o, x.shape[-1]))
         with torch.cuda.device(m.device):
             _kernels().edge_mix[(m.shape[0]*m.shape[1],)](
-                m, x, out, o, k, transposed, num_warps=1)
+                m, x, out, o, k, transposed, x.shape[-1], tile(x.shape[-1]), num_warps=1)
         return out
 
     @staticmethod
@@ -59,7 +60,7 @@ class _Rows(torch.autograd.Function):
         out = a.new_empty((*a.shape[:2], o, k))
         with torch.cuda.device(a.device):
             _kernels().edge_rows[(a.shape[0]*a.shape[1],)](
-                a, b, out, o, k, num_warps=1)
+                a, b, out, o, k, a.shape[-1], tile(a.shape[-1]), num_warps=1)
         return out
 
     @staticmethod

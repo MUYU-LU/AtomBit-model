@@ -58,29 +58,29 @@ def gain_kernel(X, M, R, C, G, Center, Nbr, Y,
 
 
 @triton.jit
-def edge_mix(M, X, Y, O: tl.constexpr, K: tl.constexpr, TRANSPOSE: tl.constexpr):
-    # One warp owns the whole (edge, path) tile, including all 64 channels.
+def edge_mix(M, X, Y, O: tl.constexpr, K: tl.constexpr, TRANSPOSE: tl.constexpr,
+             W: tl.constexpr, B: tl.constexpr):
     p = tl.program_id(0)
-    ch = tl.arange(0, 64)
-    for i in tl.static_range(O):
-        v = tl.full((64,), 0., tl.float32)
+    ch = tl.arange(0, B)
+    for i in range(O):
+        v = tl.full((B,), 0., tl.float32)
         for j in tl.static_range(K):
             if TRANSPOSE:
                 w = tl.load(M + p * O * K + j * O + i)
             else:
                 w = tl.load(M + p * O * K + i * K + j)
-            v += w * tl.load(X + (p * K + j) * 64 + ch)
-        tl.store(Y + (p * O + i) * 64 + ch, v)
+            v += w * tl.load(X + (p * K + j) * W + ch, ch < W, 0.)
+        tl.store(Y + (p * O + i) * W + ch, v, ch < W)
 
 
 @triton.jit
-def edge_rows(A, B, D, O: tl.constexpr, K: tl.constexpr):
+def edge_rows(A, B, D, O: tl.constexpr, K: tl.constexpr, W: tl.constexpr, BLOCK: tl.constexpr):
     p = tl.program_id(0)
-    ch = tl.arange(0, 64)
-    for i in tl.static_range(O):
-        a = tl.load(A + (p * O + i) * 64 + ch)
+    ch = tl.arange(0, BLOCK)
+    for i in range(O):
+        a = tl.load(A + (p * O + i) * W + ch, ch < W, 0.)
         for j in tl.static_range(K):
-            b = tl.load(B + (p * K + j) * 64 + ch)
+            b = tl.load(B + (p * K + j) * W + ch, ch < W, 0.)
             tl.store(D + (p * O + i) * K + j, tl.sum(a * b, 0))
 
 
@@ -185,3 +185,103 @@ def message_vjp(X, M, R, C, G, Center, Nbr, DY,
     tl.atomic_add(DR + edge * 64 + ch, dr, sem="relaxed")
     tl.store(DC + ep, tl.sum(dc, 0))
     tl.atomic_add(DG + edge * 64 + ch, dg, sem="relaxed")
+
+
+@triton.jit
+def project_type(X, A, I, J, Y, D: tl.constexpr, W: tl.constexpr, B: tl.constexpr):
+    edge = tl.program_id(0)
+    ch = tl.arange(0, B)
+    i = tl.load(I + edge)
+    j = tl.load(J + edge)
+    left = tl.full((B,), 0., tl.float32)
+    right = tl.full((B,), 0., tl.float32)
+    for m in tl.static_range(D):
+        a = tl.load(A + edge * D + m)
+        left += a * tl.load(X + (i * D + m) * W + ch, ch < W, 0.)
+        right += a * tl.load(X + (j * D + m) * W + ch, ch < W, 0.)
+    tl.store(Y + edge * (2 * W) + ch, left, ch < W)
+    tl.store(Y + edge * (2 * W) + W + ch, right, ch < W)
+
+
+@triton.jit
+def packed_gain(X, M, R, C, G, Center, Nbr, Y, P: tl.constexpr, O: tl.constexpr,
+                K: tl.constexpr, W: tl.constexpr, KD: tl.constexpr, B: tl.constexpr,
+                SCALE: tl.constexpr, RS: tl.constexpr, CS: tl.constexpr, GS: tl.constexpr):
+    ep = tl.program_id(0)
+    edge = ep // P
+    row = tl.load(Center + edge) * P + ep % P
+    src = tl.load(Nbr + edge) * P + ep % P
+    ch = tl.arange(0, B)
+    k = tl.arange(0, KD)
+    live = (k[:, None] < K) & (ch[None, :] < W)
+    x = tl.load(X + (src*K + k[:, None])*W + ch[None, :], live, 0.)
+    gain = (tl.load(R + edge*RS + ch, ch < W, 0.) * SCALE
+            * tl.load(C + edge*CS + ep % P) * tl.load(G + edge*GS + ch, ch < W, 0.))
+    for o in range(O):
+        m = tl.load(M + (ep*O + o)*K + k, k < K, 0.)
+        val = tl.sum(x * m[:, None], 0)
+        tl.atomic_add(Y + (row*O + o)*W + ch, val * gain, mask=ch < W, sem="relaxed")
+
+
+@triton.jit
+def packed_vjp(X, M, R, C, G, Center, Nbr, DY, UX, UM, UR, UC, UG, DX, DM, DR, DC, DG, DDY,
+               P: tl.constexpr, O: tl.constexpr, K: tl.constexpr, W: tl.constexpr,
+               KD: tl.constexpr, B: tl.constexpr, SCALE: tl.constexpr,
+               RS: tl.constexpr, CS: tl.constexpr, GS: tl.constexpr, SECOND: tl.constexpr):
+    # One path and edge per program. SECOND computes the directional derivative
+    # of the first VJP, together with the derivative w.r.t. its incoming cotangent.
+    ep = tl.program_id(0)
+    edge = ep // P
+    row = tl.load(Center + edge) * P + ep % P
+    src = tl.load(Nbr + edge) * P + ep % P
+    ch = tl.arange(0, B)
+    k = tl.arange(0, KD)
+    live = (k[:, None] < K) & (ch[None, :] < W)
+    src_idx = (src*K + k[:, None])*W + ch[None, :]
+    x = tl.load(X + src_idx, live, 0.)
+    dx = tl.full((KD, B), 0., tl.float32)
+    r = tl.load(R + edge*RS + ch, ch < W, 0.) * SCALE
+    c = tl.load(C + edge*CS + ep % P)
+    g = tl.load(G + edge*GS + ch, ch < W, 0.)
+    q = r * c * g
+    dq = tl.full((B,), 0., tl.float32)
+    if SECOND:
+        ux = tl.load(UX + src_idx, live, 0.)
+        ur = tl.load(UR + edge*W + ch, ch < W, 0.) * SCALE
+        uc = tl.load(UC + ep)
+        ug = tl.load(UG + edge*W + ch, ch < W, 0.)
+        uq = (ur*c + r*uc)*g + r*c*ug
+        udq = tl.full((B,), 0., tl.float32)
+    for o in range(O):
+        off = (ep*O + o)*K + k
+        dst = (row*O + o)*W + ch
+        m = tl.load(M + off, k < K, 0.)
+        dy = tl.load(DY + dst, ch < W, 0.)
+        v = tl.sum(x * m[:, None], 0)
+        dq += dy * v
+        dv = dy * q
+        if SECOND:
+            um = tl.load(UM + off, k < K, 0.)
+            uv = tl.sum(x * um[:, None] + ux * m[:, None], 0)
+            udq += dy * uv
+            tl.atomic_add(DDY + dst, uv*q + v*uq, mask=ch < W, sem="relaxed")
+            udv = dy * uq
+            dx += um[:, None]*dv[None, :] + m[:, None]*udv[None, :]
+            dm = tl.sum(x*udv[None, :] + ux*dv[None, :], 1)
+        else:
+            dx += m[:, None] * dv[None, :]
+            dm = tl.sum(x*dv[None, :], 1)
+        tl.store(DM + off, dm, k < K)
+    tl.atomic_add(DX + src_idx, dx, mask=live, sem="relaxed")
+    if SECOND:
+        dt = udq*g + dq*ug
+        dr = (dt*c + dq*g*uc) * SCALE
+        dc = dt*r + dq*g*ur
+        dg = udq*r*c + dq*(ur*c + r*uc)
+    else:
+        dr = dq*g*c * SCALE
+        dc = dq*g*r
+        dg = dq*r*c
+    tl.atomic_add(DR + edge*W + ch, dr, mask=ch < W, sem="relaxed")
+    tl.store(DC + ep, tl.sum(dc, 0))
+    tl.atomic_add(DG + edge*W + ch, dg, mask=ch < W, sem="relaxed")

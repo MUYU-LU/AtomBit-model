@@ -101,10 +101,12 @@ def _report(net, cfg, manifest, specs, split, device, rank, world):
     return report
 
 
-def _save(folder, net, optimizer, contract, stats, record):
+def _save(folder, net, optimizer, contract, manifest, record):
     tmp = folder / "last.pt.tmp"
     torch.save(dict(model=net.state_dict(), optimizer=optimizer.state_dict(),
-                    contract=contract, stats=stats, step=record["step"]), tmp)
+                    contract=contract, stats=manifest["stats"], step=record["step"],
+                    source_formats={n: s["format"] for n,s in manifest["sources"].items()},
+                    graph=manifest["contract"]["graph"]), tmp)
     tmp.replace(folder / "last.pt")
     with (folder/"metrics.jsonl").open("a", encoding="utf8") as log:
         print(json.dumps(record, allow_nan=False), file=log)
@@ -170,7 +172,7 @@ def _train(cfg, manifest, net, contract, state, device, rank, world, folder, lim
                 if rank == 0:
                     record = dict(step=step, epoch=step/epoch_steps, lr=rate, last_batch_loss=loss.item(),
                                   validation=val, rank0_phase_runtime={n: r.stats for n,r in runners.items()})
-                    _save(folder, net, optimizer, contract, manifest["stats"], record)
+                    _save(folder, net, optimizer, contract, manifest, record)
         for runner in runners.values():
             runner.clear()
 
