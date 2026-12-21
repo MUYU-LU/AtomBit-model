@@ -29,6 +29,17 @@ spice = model.for_head("spice")
 omc = model.for_head("omc")
 ```
 
+## Training acceleration
+
+The [training guide](docs/training-acceleration.md) covers two independent options.
+
+| Component | Responsibility | Entry point |
+| --- | --- | --- |
+| [Model operators](src/atombit/model_ops) | Gate projection, edge contractions and derivatives | `configure(model, "BF")` |
+| [Training runtime](src/atombit/runtime) | Batch shape planning, masked loss, CUDA Graph replay and eager fallback | `BucketTrainer` |
+
+Both options are opt-in. The model YAML, checkpoint keys, training CLI defaults and inference interface stay unchanged.
+
 ## Configurations
 
 | File | Purpose |

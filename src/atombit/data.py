@@ -277,6 +277,8 @@ class GraphBatch:
     comparison_group_ids: list[str | None] = field(default_factory=list)
     identities: list[dict[str, str]] = field(default_factory=list)
     provenance: list[dict[str, Any]] = field(default_factory=list)
+    # Optional collation hint. () denotes a batch with no periodic cells.
+    cell_edge_counts: tuple[int, ...] | None = None
 
     def __post_init__(self) -> None:
         if not self.comparison_group_ids:
@@ -305,9 +307,20 @@ class GraphBatch:
         if bool((self.natoms <= 0).any()) or not torch.equal(torch.bincount(self.batch, minlength=b), self.natoms):
             raise ValueError("natoms must equal the positive atom counts in batch")
         source, target = self.edge_index
-        if not torch.equal(self.batch[source], self.batch[target]):
+        counts = self.cell_edge_counts
+        if counts:
+            if (len(counts) != b or any(type(n) is not int or n < 0 for n in counts)
+                    or sum(counts) != source.numel()):
+                raise ValueError("invalid cell_edge_counts")
+            expected = torch.cat([source.new_full((size,), i) for i, size in enumerate(counts)])
+            if not torch.equal(self.batch[self.edge_index], expected.expand(2, -1)):
+                raise ValueError("edges do not match cell_edge_counts")
+        elif not torch.equal(self.batch[source], self.batch[target]):
             raise ValueError("edges may not connect different structures")
-        if bool(self.shifts_int[~self.has_cell[self.batch[source]]].any()):
+        if counts == ():
+            if bool(self.has_cell.any() | self.shifts_int.any()):
+                raise ValueError("empty cell_edge_counts requires a nonperiodic batch")
+        elif bool(self.shifts_int[~self.has_cell[self.batch[source]]].any()):
             raise ValueError("nonzero periodic shifts require cell")
         if bool(self.stress_mask[~self.has_cell].any()):
             raise ValueError("stress supervision requires cell")
@@ -341,7 +354,7 @@ def _move(graph: AtomicGraph | GraphBatch, device: torch.device | str | None,
     return replace(graph, **changes)
 
 
-def collate_graphs(graphs: Sequence[AtomicGraph]) -> GraphBatch:
+def collate_graphs(graphs: Sequence[AtomicGraph], *, group_cells: bool = False) -> GraphBatch:
     """Concatenate graphs and offset local edge indices without changing labels."""
     if not graphs:
         raise ValueError("cannot collate an empty sequence")
@@ -358,7 +371,12 @@ def collate_graphs(graphs: Sequence[AtomicGraph]) -> GraphBatch:
         offsets.append(offset)
         offset += count
     device, dtype = first.pos.device, first.pos.dtype
+    edge_counts = None
+    if group_cells:
+        edge_counts = (tuple(g.edge_index.shape[1] for g in graphs)
+                       if any(g.cell is not None for g in graphs) else ())
     return GraphBatch(
+        cell_edge_counts=edge_counts,
         z=torch.cat([g.z for g in graphs]), pos=torch.cat([g.pos for g in graphs]),
         edge_index=torch.cat([g.edge_index + offset for g, offset in zip(graphs, offsets)], dim=1),
         shifts_int=torch.cat([g.shifts_int for g in graphs]),
