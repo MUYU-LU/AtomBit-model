@@ -73,9 +73,26 @@ Preparation streams records to binary shards with NumPy indexes. Each worker map
 
 Only train contributes to statistics. `e0` accepts `zero`, a mapping from atomic numbers to eV, or `fit` for a least-squares fit of structure energies to elemental counts. Inspect `fit_rank` in `statistics.json` before interpreting fitted offsets. `center_energy: true` restores the training mean residual per atom at loss and evaluation time. `force_scale` sets the head output multiplier. `stress_scale` divides the stress error in the loss. Both accept a positive number or `rms` for the observed component RMS and default to 1. Predictions in original energy units require adding the per-atom offset times atom count and the sum of E0 terms to the model output. For pre-subtracted SPICE SQLite data, retain the external elemental references to reconstruct absolute totals.
 
+## Changing the architecture
+
+For a new run, copy the [dual-head recipe](../configs/training/spice-omc.yaml) in its original directory. Set `model: scalable-model.yaml` and choose a new `output_dir`. The [flexible model](../configs/training/scalable-model.yaml) starts with the same paths and state layout as the current FFN model. The epoch 60 recipe still selects its original explicit no-FFN architecture.
+
+| Setting in the flexible model | What follows automatically |
+| --- | --- |
+| `hidden_dim: 128` | All unspecified initialization, node and density widths. Explicit channel lists take priority. |
+| `edge_lmax: 5` | Edge directions, message rank, density rank and unspecified product caps. Node states stay at their specified ranks. Above four, install the package dependencies including e3nn. |
+| `correlation: 4` | Products through order four with the default left-associated tree. For a balanced fourth product use `product_tree: {4: [2, 2]}`. |
+| `layers` | Insert another hidden row before the scalar output. Input ranks follow the previous output unless specified. Initial geometry follows the first input rank. Gate projections follow each block's available inputs. |
+
+Explicit `density_channels` and `node_channels` lists need one entry per rank from zero through the corresponding cap. Explicit `product_lmax` lists need one entry per product order. Run `python -m atombit architecture configs/training/scalable-model.yaml` to inspect a plan. Keep the model filename and options used for each run. Channel, depth and angular changes alone can reuse an existing graph cache. A changed cutoff or element map requires a new cache. Resume requires the original architecture and schedule.
+
+Set `acceleration.model_fusion: auto` to request [shape-aware kernels](../docs/training-acceleration.md). The recipe defaults to `off`. Use the [checkpoint predictor](../inference/README.md#your-own-checkpoint) directly on the resulting `last.pt`.
+
 ## Multi-GPU SPICE + OMC
 
-The [60-epoch recipe](../configs/training/spice-omc.yaml) expects user-provided SQLite files. It uses the [released architecture](../configs/spice-omc/no-ffn.yaml), fixed OMC elemental references and scales, train-derived SPICE statistics and the [historical schedule](../configs/spice-omc/training-reference.yaml). It initializes new parameters. Original input splits and numerical conditions affect reproducibility. For the newer FFN architecture change `model` to `../spice-omc/default.yaml`.
+The [60-epoch recipe](../configs/training/spice-omc.yaml) expects user-provided SQLite files. It uses the [released architecture](../configs/spice-omc/no-ffn.yaml), fixed OMC elemental references and scales, train-derived SPICE statistics and the [historical schedule](../configs/spice-omc/training-reference.yaml). It initializes new parameters. Original input splits and numerical conditions affect reproducibility.
+
+**Check the reference before using a new file.** For pre-subtracted labels use `e0: zero` and set `source_e0` to the exact atomic-number-to-eV map removed upstream. The example map is specific to the released SPICE setup. This map travels with the checkpoint for inference only. For raw total energies remove `source_e0` and select `e0: fit`, `zero` or your own subtraction map. The model output scale is already stored in the weights. Never add the same reference twice.
 
 ```sh
 python training/prepare.py --config configs/training/spice-omc.yaml
