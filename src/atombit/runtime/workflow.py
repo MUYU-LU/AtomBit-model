@@ -2,6 +2,8 @@
 import json
 import math
 import os
+import time
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -21,6 +23,17 @@ from .supervision import loss_spec, metrics, reduce_gradients
 
 def phases(cfg, stats, epoch_steps):
     t = cfg["training"]
+    if "two_stage" in t:
+        opts = t["two_stage"]
+        total = t["epochs"] * epoch_steps
+        if total < 2:
+            raise ValueError("two_stage needs at least two optimizer updates")
+        split = min(total - 1, max(1, math.floor(total * opts["force_fraction"] + 0.5)))
+        initial = {n: loss_spec(d, stats[n]) for n, d in cfg["datasets"].items()}
+        late = {n: replace(s, energy=s.energy * opts["energy_multiplier"])
+                for n, s in initial.items()}
+        # Only the loss changes here. Both intervals share the global LR clock.
+        return [(0, split, t["lr"], 0., initial), (split, total, t["lr"], 0., late)]
     if "phases" in t:
         if "lr" in t or "epochs" in t:
             raise ValueError("choose phases or epochs/lr")
@@ -52,6 +65,37 @@ def phases(cfg, stats, epoch_steps):
         result.append((previous*epoch_steps, last*epoch_steps, lr, end, specs))
         previous = last
     return result
+
+
+def cosine_lr(initial, final, completed, length):
+    """Rate after 'completed' updates. The first update uses the initial rate."""
+    return final + (initial - final) * 0.5 * (1 + math.cos(math.pi * completed / length))
+
+
+def _start_window(device):
+    # Other ranks must not time rank zero's checkpoint writes.
+    if dist.is_initialized():
+        dist.barrier()
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+        torch.cuda.reset_peak_memory_stats(device)
+    return time.perf_counter()
+
+
+def _training_cost(device, world, started, steps):
+    # Synchronize only at reporting boundaries. Validation and checkpoint I/O
+    # are outside the measurement. Account for the slowest and largest rank.
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+    elapsed = time.perf_counter() - started
+    peak = torch.cuda.max_memory_allocated(device) if device.type == "cuda" else 0
+    if world > 1:
+        values = torch.tensor([elapsed, peak], device=device, dtype=torch.float64)
+        dist.all_reduce(values, op=dist.ReduceOp.MAX)
+        elapsed, peak = values.tolist()
+    return dict(steps=steps, world_size=world, seconds=elapsed, ms_per_step=1000 * elapsed / steps,
+                gpu_hours=world * elapsed / 3600 if device.type == "cuda" else None,
+                peak_allocated_bytes=int(peak) if device.type == "cuda" else None)
 
 
 def _contract(cfg, model, manifest):
@@ -152,14 +196,20 @@ def _train(cfg, manifest, net, contract, state, device, rank, world, folder, lim
         shapes[name] = plan_for(sets[name], sampler, acc)
         streams[name] = iter(make_loader(sets[name], sampler, cfg["loader"]))
     net.train()
+    two_stage = "two_stage" in t
+    total = plan[-1][1]
+    parameters = sum(p.numel() for p in net.parameters())
     for begin, end, lr, final, specs in plan:
         if start >= end or begin >= stop:
             continue
+        window_begin = max(start, begin)
+        started = _start_window(device)
         runners = {n: BucketTrainer(_view(net, d), specs[n], shapes[n],
                                     max_graphs=acc.get("buckets", 2), compact=acc.get("compact", False))
                    for n, d in cfg["datasets"].items()}
         for i in range(max(start, begin), min(stop, end)):
-            rate = final+(lr-final)*0.5*(1+math.cos(math.pi*(i-begin)/(end-begin)))
+            rate = (cosine_lr(lr, 0., i, total) if two_stage
+                    else cosine_lr(lr, final, i - begin, end - begin))
             optimizer.param_groups[0]["lr"] = rate
             optimizer.zero_grad(set_to_none=True)
             loss = torch.zeros((), device=device)
@@ -177,7 +227,10 @@ def _train(cfg, manifest, net, contract, state, device, rank, world, folder, lim
             torch.nn.utils.clip_grad_norm_(net.parameters(), clip, error_if_nonfinite=True)
             optimizer.step()
             step = i+1
-            if step % epoch_steps == 0 or step % interval == 0 or step == stop:
+            if step % epoch_steps == 0 or step % interval == 0 or step == stop or (two_stage and step == end):
+                cost = _training_cost(device, world, started, step - window_begin)
+                if two_stage:
+                    optimizer.param_groups[0]["lr"] = cosine_lr(lr, 0., step, total)
                 if world > 1:
                     dist.all_reduce(loss)
                 if not torch.isfinite(loss):
@@ -186,8 +239,16 @@ def _train(cfg, manifest, net, contract, state, device, rank, world, folder, lim
                        if step % epoch_steps == 0 else None)
                 if rank == 0:
                     record = dict(step=step, epoch=step/epoch_steps, lr=rate, last_batch_loss=loss.item(),
+                                  training_cost=cost, parameters=parameters,
+                                  loss_weights={n: dict(energy=s.energy, forces=s.force, stress=s.stress)
+                                                for n, s in specs.items()},
                                   validation=val, rank0_phase_runtime={n: r.stats for n,r in runners.items()})
+                    if two_stage:
+                        record.update(stage="force" if begin == 0 else "energy",
+                                      next_lr=optimizer.param_groups[0]["lr"])
                     _save(folder, net, optimizer, contract, manifest, record, supervised)
+                if step < min(stop, end):
+                    window_begin, started = step, _start_window(device)
         for runner in runners.values():
             runner.clear()
 
@@ -219,7 +280,12 @@ def run(config, *, checkpoint=None, split=None, output_dir=None, max_steps=None)
         if split:
             if not checkpoint:
                 raise ValueError("evaluation requires a checkpoint")
-            specs = phases(cfg, manifest["stats"], 1)[0][4]
+            # Evaluation uses shifts and scales only. Do not infer the number
+            # of training updates from a dummy one-step epoch.
+            if "two_stage" in cfg["training"]:
+                specs = {n: loss_spec(d, manifest["stats"][n]) for n, d in cfg["datasets"].items()}
+            else:
+                specs = phases(cfg, manifest["stats"], 1)[0][4]
             report = _report(net, cfg, manifest, specs, split, device, rank, world)
             if not report:
                 raise ValueError(f"no {split} data")
