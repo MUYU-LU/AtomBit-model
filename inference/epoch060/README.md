@@ -19,6 +19,10 @@ Inputs may be isolated molecules or fully periodic right-handed cells with posit
 
 ## Fused Gain for periodic OMC
 
+The [Direct standalone ZIP](https://github.com/MUYU-LU/AtomBit-model/releases/download/AtomBit-OFF-OMC-60M/AtomBit-OFF-OMC-60M-direct.zip) and this checkout use `GainPredictor` for single-cell multiplication. On eligible calls it multiplies all image offsets by the current strained cell. The adapter checks the bundled model source at import. Use a separate instance for each concurrent trajectory.
+
+For the original indexed-cell calculation, import `LegacyGainPredictor` from `gain_message` and use it in place of `GainPredictor`. The original release ZIP retains that calculation under its original name. In the earlier 26-case comparison, all 450 paired energy and force checks passed. Nine stress comparisons in five cases exceeded the agreement tolerance of 2e-7 eV/Å³. Use Legacy for reproducing the original benchmark. The comparison does not establish absolute stress accuracy.
+
 Use Linux or WSL with CUDA, Triton, matscipy and a GPU with compute capability 12.0 (e.g. RTX 5090). The target environment uses PyTorch 2.9.1+cu128 and Triton 3.5.1. Keep FP32 with TF32 and autocast disabled. The fused operations support first derivatives for inference only. Use the native model for training, other devices and SPICE.
 
 ```sh
@@ -26,7 +30,7 @@ python -m pip install -r requirements-fast.txt
 python check_gain.py periodic.extxyz
 ```
 
-The check compares one frame with native CUDA inference and requires Gate and L0–L4 forward and backward calls in both layers without fallback. The tolerance is intended for the small example. Absolute differences in total energy can scale with system size.
+The check compares both predictors with native CUDA inference and checks the direct call and fused operations. The tolerance is intended for the small example. Absolute differences in total energy can scale with system size.
 
 ```python
 import torch

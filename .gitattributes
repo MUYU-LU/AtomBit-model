@@ -1,0 +1,2 @@
+# Preserve the exact source bytes checked by the epoch 60 Direct adapter.
+src/atombit/model.py -text

@@ -1,4 +1,5 @@
-"""Public name for the exact validated epoch060 Gain implementation."""
-from gain import Candidate as GainPredictor
+"""OMC inference. Import Gain first to initialize the bundled atombit source path."""
+from gain import Candidate as LegacyGainPredictor
+from gain_direct import Candidate as GainPredictor
 
-__all__ = ["GainPredictor"]
+__all__ = ["GainPredictor", "LegacyGainPredictor"]
