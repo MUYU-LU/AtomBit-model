@@ -1,0 +1,21 @@
+# Tiny CPU interface check. Paths are relative to this file.
+dataset_manifest: ../outputs/example/train.json
+output_dir: ../outputs/example/fit
+model:
+  atom_types_map: [1]
+  cutoff: 6.0
+  hidden_dim: 8
+  layers:
+    - {node_lmax_out: 2}
+    - {node_lmax_out: 0}
+training:
+  device: cpu
+  dtype: float32
+  steps: 2
+  batch_size: 2
+  lr: 0.001
+  seed: 42
+  energy_mode: residual
+  energy_weight: 1.0
+  force_weight: 1.0
+  stress_weight: 0.0

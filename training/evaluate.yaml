@@ -1,0 +1,9 @@
+checkpoint: ../outputs/example/fit/checkpoint.pt
+train_manifest: ../outputs/example/train.json
+dataset_manifest: ../outputs/example/held-out.json
+output_dir: ../outputs/example/evaluation
+device: cpu
+energy_mode: residual
+forces: true
+stress: false
+export_predictions: true
