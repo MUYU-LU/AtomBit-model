@@ -60,6 +60,42 @@ class TwoStage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "at least two"):
             phases(cfg, {"spice": {}}, 1)
 
+    def test_width_candidates(self):
+        from atombit import AtomBitConfig
+        from atombit.multihead import MultiHeadAtomBit
+        from atombit.prediction import predict
+        from tests._support import batch
+        from tests.test_generic_inference import randomize
+
+        for parity in ("natural", "full"):
+            paths = None
+            for width in (64, 96, 128, None):
+                filename = "scalable-model.yaml" if width else "mixed-width.yaml"
+                opts = yaml.safe_load((CONFIGS / filename).read_text())["model"]
+                opts["parity_mode"] = parity
+                if width:
+                    opts["hidden_dim"] = width
+                net = MultiHeadAtomBit(AtomBitConfig.from_dict(opts)).float()
+                routes = [b.plan.routes for b in net.blocks]
+                if paths is None:
+                    paths = routes
+                self.assertEqual(routes, paths)
+                sizes = [sum((2*l+1)*b.plan.widths[l] for l, _ in b.plan.available[1])
+                         for b in net.blocks]
+                print(parity, width or "mixed", "parameters", sum(p.numel() for p in net.parameters()),
+                      "density components per atom", sizes)
+                if not width:
+                    self.assertEqual(net.blocks[0].plan.widths, (128, 96, 64, 48, 32))
+                    randomize(net)
+                    result = predict(net.for_head("omc"), batch(torch.float32),
+                                     forces=True, stress=True, create_graph=True)
+                    loss = sum(result[k].square().mean() for k in ("energy", "forces", "stress"))
+                    loss.backward()
+                    self.assertTrue(torch.isfinite(loss))
+                    self.assertTrue(any(p.grad is not None for p in net.parameters()))
+                    self.assertTrue(all(torch.isfinite(p.grad).all() for p in net.parameters()
+                                        if p.grad is not None))
+
     def test_invalid(self):
         for bad in ({"force_fraction": 0}, {"force_fraction": 1}, {"force_fraction": float("nan")},
                     {"energy_multiplier": .5}, {"energy_multiplier": True}, {"typo": 1}):

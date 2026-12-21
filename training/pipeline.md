@@ -113,6 +113,8 @@ For a new run, copy the [default recipe](../configs/training/default.yaml) in it
 | `correlation: 4` | Products through order four with the default left-associated tree. For a balanced fourth product use `product_tree: {4: [2, 2]}`. |
 | `layers` | Insert another hidden row before the scalar output. Input ranks follow the previous output unless specified. Initial geometry follows the first input rank. Gate projections follow each block's available inputs. |
 
+To test unequal widths, set `model: mixed-width.yaml` in a copy of the default recipe. [This example](../configs/training/mixed-width.yaml) uses 128, 96 and 64 channels for initial and hidden nodes and 128, 96, 64, 48 and 32 for densities. Compare with uniform widths 64, 96 and 128 at the same cutoff, parity, paths, schedule and batch sizes. Keep a distinct output directory for each run. Channel projections, path intermediates and backpropagation also consume memory, so use measured peak allocation and step time to compare cost.
+
 Explicit `density_channels` and `node_channels` lists need one entry per rank from zero through the corresponding cap. Explicit `product_lmax` lists need one entry per product order. Run `python -m atombit architecture configs/training/scalable-model.yaml` to inspect a plan. Keep the model filename and options used for each run. Channel, depth and angular changes alone can reuse an existing graph cache. A changed cutoff or element map requires a new cache. Resume requires the original architecture and schedule.
 
 Set `acceleration.model_fusion: auto` to request [shape-aware kernels](../docs/training-acceleration.md). The recipe defaults to `off`. Use the [checkpoint predictor](../inference/README.md#your-own-checkpoint) directly on the resulting `last.pt`.

@@ -1,0 +1,27 @@
+# Candidate I. Keep layer ranks and EqFFN identical to scalable-model.yaml.
+model:
+  atom_types_map: [1, 6, 7, 8, 9, 15, 16, 17, 35, 53]
+  cutoff: 6.0
+  hidden_dim: 128
+  edge_lmax: 4
+  correlation: 3
+  num_rbf: 10
+  parity_mode: natural
+  degree_norm: smooth_rms
+  block_joint_norm: true
+  joint_norm_eps: 1.0e-6
+  norm_fp64: false
+  geometry_init: {enabled: true, update_scalar: false, channels: [128, 96, 64]}
+  preembedding_degree: true
+  gate: {enabled: true, include_pseudo: false}
+  path_fusion: route
+  layers:
+    - node_lmax_in: 2
+      node_lmax_out: 2
+      node_channels: [128, 96, 64]
+      density_channels: [128, 96, 64, 48, 32]
+      path_radial: true
+    - node_lmax_out: 0
+      node_channels: [128]
+      density_channels: [128, 96, 64, 48, 32]
+      path_radial: true
