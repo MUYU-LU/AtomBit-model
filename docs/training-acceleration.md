@@ -23,13 +23,18 @@ This constructs a fresh model. Load an existing state dict strictly on the owner
 
 | Mode | Computation |
 | --- | --- |
+| auto | Gate projection, fused aggregation and derivatives where eligible, packed edge products for other compatible paths |
 | B | Fused edge projection for the Gate input |
 | F | Fused gated edge aggregation with first and mixed second derivatives for force and stress training |
 | BF | B and F together |
 | C, BC | Forward aggregation with PyTorch derivatives, optionally with B |
 | T, BT | Experimental packed edge multiplication, optionally with B |
 
-BF uses Triton on supported CUDA FP32 layouts with 64 channels, compute capability 9.0 or 12.0 and TF32 disabled. Unsupported groups use PyTorch. Autocast, strict deterministic algorithms and compiled model paths bypass BF. The measured environment used PyTorch 2.9.1+cu128 and Triton 3.5.1. Keep the Triton version compatible with your PyTorch build. The CPU path requires no Triton installation.
+The cached training recipe accepts `acceleration.model_fusion: auto`. The [checkpoint predictor](../inference/README.md#your-own-checkpoint) opts into the same kernels during evaluation. Both use native PyTorch for unsupported groups. The fixed epoch 60 inference adapter remains separate.
+
+The Triton fast path targets CUDA FP32, compute capability 9.0 or 12.0 and TF32 disabled. It accepts 1–256 channels per eligible group and 1–17 input/output angular components. These are dispatch limits. Wider and higher-order layouts remain available through PyTorch. The original 64-channel, five-input-component gain kernel is retained for small outputs. Other packed layouts use masked channel tiles with the actual width for normalization. Gate projections preserve endpoint order and square pseudo projections. Different layouts may incur fresh compilation. Check speed on your target workload.
+
+Autocast, strict deterministic algorithms and compiled model paths bypass these kernels. A missing Triton installation causes native dispatch. Recognized compilation and resource-limit errors warn and fall back. Execution errors and CUDA memory exhaustion propagate. The CPU path requires no Triton installation. To compare small GPU derivatives with the native path run `ATOMBIT_TEST_CUDA=1 python -m unittest -v tests.test_generic_cuda` on a supported Linux CUDA installation.
 
 ## Shape planning
 

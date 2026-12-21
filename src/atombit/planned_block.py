@@ -124,6 +124,7 @@ class PackedNorm(nn.Module):
 
 
 class Gate(nn.Module):
+    fuse_in_eval = False
     fuse_projection = False
 
     def __init__(self, plan, cfg, sizes):
@@ -139,11 +140,12 @@ class Gate(nn.Module):
         nn.init.zeros_(self.head[-1].weight)
 
     def forward(self, h, angles, center, nbr, raw):
-        if (self.fuse_projection and self.training and not torch.compiler.is_compiling()
-                and tuple(self.types) == ((0, 1), (1, -1), (2, 1))):
+        if (self.fuse_projection and (self.training or self.fuse_in_eval) and not torch.compiler.is_compiling()
+                and self.types):
             from .model_ops.fusion import project_gate
             z = project_gate(tuple(h[t] for t in self.types),
-                             (angles[0], angles[1], angles[2]), center, nbr)
+                             tuple(angles[t[0]] for t in self.types), center, nbr,
+                             tuple(natural(t[0]) != t for t in self.types))
             if z is not None:
                 return torch.sigmoid(self.head(z*self.radial(raw))).split(self.sizes, -1)
         parts = []
@@ -177,6 +179,7 @@ class BinaryProducts(nn.Module):
 
 class EdgeGroup(nn.Module):
     """Contract a whole output type without expanding Y_l over feature channels."""
+    fuse_in_eval = False
     fast_product = False
     def __init__(self, indices, keys, kernel):
         super().__init__()
@@ -215,7 +218,7 @@ class EdgeGroup(nn.Module):
             return torch.stack(rows,1)
         x, maps = self.packed_inputs(projected, angles)
         gathered = x.index_select(0,nbr)
-        if self.fast_product and self.training and not torch.compiler.is_compiling():
+        if self.fast_product and (self.training or self.fuse_in_eval) and not torch.compiler.is_compiling():
             from .model_ops.edge_product import contract
             return contract(maps, gathered)
         return maps @ gathered
@@ -230,6 +233,7 @@ class EdgeGroup(nn.Module):
 
 
 class Message(nn.Module):
+    fuse_in_eval = False
     fuse_gain = False
     fuse_derivatives = False
 
@@ -273,13 +277,13 @@ class Message(nn.Module):
             weight = torch.cat([self.weights[i].weight for i in ids],0)
             projected.update(zip(ids,F.linear(h[x],weight).split(widths,-1)))
         a, captured = {}, {}
-        fuse = (self.fuse_gain and self.training and not torch.compiler.is_compiling()
+        fuse = (self.fuse_gain and (self.training or self.fuse_in_eval) and not torch.compiler.is_compiling()
                 and not capture and self.keep and not self.independent and bool(gates)
                 and coeff is not None and radial.is_cuda)
         for slot,(group,op) in enumerate(zip(self.batches,self.pre)):
             ids = group.indices
             w = self.widths[ids[0]]
-            if (fuse and w == 64 and group.packed and group.din == 5
+            if (fuse and group.packed
                     and not group._forward_hooks and not group._forward_pre_hooks
                     and not group._backward_hooks and not group._backward_pre_hooks):
                 from .model_ops.fusion import aggregate

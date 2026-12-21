@@ -78,7 +78,16 @@ def _setup(cfg, model, manifest, device, checkpoint):
     state = {}
     if checkpoint:
         state = torch.load(checkpoint, map_location="cpu", weights_only=True)
-        if state.get("contract") != contract:
+        saved = state.get("contract")
+        if saved and "source_formats" not in state:
+            # v1 snapshots predate inference-only external references. No
+            # training value changes when a missing reference is supplied.
+            updated = {d["name"]: d for d in contract["domains"]}
+            saved = {**saved, "domains": [
+                {**d, "source_e0": updated[d["name"]]["source_e0"]}
+                if "source_e0" not in d and "source_e0" in updated.get(d["name"], {}) else d
+                for d in saved["domains"]]}
+        if saved != contract:
             raise ValueError("checkpoint mismatch: check cache, architecture, sampling and loss schedule")
         net.load_state_dict(state["model"], strict=True)
     configure(net, cfg["acceleration"].get("model_fusion", "off"))
@@ -101,10 +110,13 @@ def _report(net, cfg, manifest, specs, split, device, rank, world):
     return report
 
 
-def _save(folder, net, optimizer, contract, stats, record):
+def _save(folder, net, optimizer, contract, manifest, record, supervised):
     tmp = folder / "last.pt.tmp"
     torch.save(dict(model=net.state_dict(), optimizer=optimizer.state_dict(),
-                    contract=contract, stats=stats, step=record["step"]), tmp)
+                    contract=contract, stats=manifest["stats"], step=record["step"],
+                    source_formats={n: s["format"] for n,s in manifest["sources"].items()},
+                    energy_supervised=supervised,
+                    graph=manifest["contract"]["graph"]), tmp)
     tmp.replace(folder / "last.pt")
     with (folder/"metrics.jsonl").open("a", encoding="utf8") as log:
         print(json.dumps(record, allow_nan=False), file=log)
@@ -122,6 +134,9 @@ def _train(cfg, manifest, net, contract, state, device, rank, world, folder, lim
     ref = cfg["sampling"]["epoch_reference"]
     epoch_steps = math.ceil(len(sets[ref])/cfg["datasets"][ref]["global_batch_size"])
     plan = phases(cfg, manifest["stats"], epoch_steps)
+    supervised = {n: any(begin < start and specs[n].energy > 0
+                         for begin, _, _, _, specs in plan) for n in sets}
+    supervised.update(state.get("energy_supervised", {}))
     stop = plan[-1][1] if limit is None else min(positive(limit), plan[-1][1])
     if start >= stop:
         raise ValueError("no updates left at requested stop")
@@ -155,6 +170,8 @@ def _train(cfg, manifest, net, contract, state, device, rank, world, folder, lim
                             (runner.loss.energy, runner.loss.force, runner.loss.stress), entry.totals)):
                         raise ValueError(f"{name}: no supervised labels in global batch {i}")
                     _, local = runner.backward(entry.batch, totals=entry.totals)
+                    if runner.loss.energy and entry.totals[0]:
+                        supervised[name] = True
                     loss += local
             reduce_gradients(net)
             torch.nn.utils.clip_grad_norm_(net.parameters(), clip, error_if_nonfinite=True)
@@ -170,7 +187,7 @@ def _train(cfg, manifest, net, contract, state, device, rank, world, folder, lim
                 if rank == 0:
                     record = dict(step=step, epoch=step/epoch_steps, lr=rate, last_batch_loss=loss.item(),
                                   validation=val, rank0_phase_runtime={n: r.stats for n,r in runners.items()})
-                    _save(folder, net, optimizer, contract, manifest["stats"], record)
+                    _save(folder, net, optimizer, contract, manifest, record, supervised)
         for runner in runners.values():
             runner.clear()
 

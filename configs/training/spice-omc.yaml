@@ -10,6 +10,18 @@ datasets:
     periodic: false
     targets: [energy, forces]
     e0: zero  # The source already contains residual energies.
+    # Inference only. Match these to the offsets removed from your input file.
+    source_e0:
+      1: -13.571964772646918
+      6: -1030.5671648271828
+      7: -1486.3750255780376
+      8: -2043.933693071156
+      9: -2715.318528602957
+      15: -9287.407133426237
+      16: -10834.4844708122
+      17: -12522.649269035726
+      35: -70045.28385080204
+      53: -8102.524593409054
     center_energy: true
     force_scale: rms
     global_batch_size: 128

@@ -29,4 +29,28 @@ Select the head by reference domain. The structure's periodicity controls stress
 
 ## Your own checkpoint
 
-For a new single-head training checkpoint use [the evaluation CLI](../training/README.md#single-head-cli). For a custom dual-head model reconstruct the owner, load the full state dict and select `model.for_head("spice")` or `model.for_head("omc")`. Apply your own reference energies and normalization metadata. The epoch 60 adapter verifies the published weight and configuration hashes.
+From the repository root install `python -m pip install -e ".[training]"`. The [checkpoint loader](../src/atombit/inference.py) reconstructs the complete architecture, loads parameters strictly, selects a head and restores its energy offsets. It needs no YAML or graph cache. Use a conservative local model with gradient forces. Direct-force, LES and ZBL variants are excluded. Bare state dictionaries such as the fixed 60-epoch release use their own adapter above.
+
+After the [CPU training example](../training/pipeline.md#try-both-heads-on-cpu), run
+
+```sh
+python -m atombit.inference outputs/pipeline/dual/last.pt outputs/pipeline/raw/omc/test.extxyz --head omc
+```
+
+The command writes one JSON record per frame. The Python API accepts `ase.Atoms`.
+
+```python
+from ase.io import read
+from atombit.inference import AtomBitCalculator, Predictor
+
+path = "outputs/pipeline/dual/last.pt"
+atoms = read("outputs/pipeline/raw/omc/test.extxyz")
+atoms.calc = AtomBitCalculator(checkpoint=path, head="omc", device="cpu", backend="auto")
+print(atoms.get_potential_energy(), atoms.get_forces(), atoms.get_stress())
+print(Predictor(path, head="omc")(atoms))
+```
+
+- Omit the head for a single-head checkpoint. For dual heads choose `spice` or `omc` explicitly. Stress requires full 3D periodicity. Energy, forces and stress use eV, eV/Å and eV/Å³.
+- New workflow checkpoints retain the graph backend (default matscipy). Use `--neighbors ase` to override. Recheck edge sets near the cutoff if switching backends.
+- For GPU inference set `device="cuda"` or `--device cuda`. `auto` shares the [training kernels](../docs/training-acceleration.md) where eligible. `native` forces PyTorch. Native single-head checkpoints from the original CLI are also accepted.
+- Total energy includes the appropriate mean shift and elemental offsets. For older snapshots with ambiguous zero references or pre-subtracted labels, supply `source_e0={1: ..., 6: ...}` in eV or `--source-e0 refs.json` with the original mapping. For force-only models with no fitted energy zero use `energy_mode="core"` or `--energy-mode core`. Core energy omits both offsets. Forces and stress are unchanged. Verify the training label convention before comparing absolute energies.

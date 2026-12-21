@@ -5,6 +5,8 @@ Equivariant interatomic potential with configurable angular couplings, density p
 | Goal | Start here |
 | --- | --- |
 | Predict with pretrained weights | [Inference](inference/README.md) · [Epoch 60 weights and standalone packages](https://github.com/MUYU-LU/AtomBit-model/releases/tag/AtomBit-OFF-OMC-60M) |
+| Change channels, angular ranks or depth | [Flexible architecture](configs/training/scalable-model.yaml) · [Training settings](training/pipeline.md#changing-the-architecture) |
+| Predict from a new training checkpoint | [Checkpoint predictor and ASE calculator](inference/README.md#your-own-checkpoint) |
 | Prepare raw structures, train and evaluate | [Cached single-head and SPICE + OMC pipelines](training/pipeline.md) |
 | Use prebuilt native manifests | [Single-head CLI](training/README.md#single-head-cli) |
 | Speed up training | [Model fusion and CUDA Graph replay](docs/training-acceleration.md) |
