@@ -109,6 +109,8 @@ class Pipeline(unittest.TestCase):
             open_cache(cfg, model, check_sources=True)
         d.update(format="cache", splits={})
         open_cache(cfg, model, check_sources=True)
+        ds.close()  # Windows forbids truncating memory-mapped files.
+        self.assertEqual(int(entry.batch.forces_mask.sum()), 6)
         (root/"spice/train/shard-000000.bin").write_bytes(b"broken")
         with self.assertRaisesRegex(ValueError, "checksum"):
             open_cache(cfg, model)

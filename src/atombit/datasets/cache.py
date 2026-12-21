@@ -230,6 +230,10 @@ class CachedGraphs:
     def __getstate__(self):
         return dict(self.__dict__, maps=OrderedDict())
 
+    def close(self):
+        """Release this worker's file mappings. Returned tensors own their data."""
+        self.maps.clear()
+
     def __getitem__(self, i):
         if not 0 <= i < len(self):
             raise IndexError(i)
