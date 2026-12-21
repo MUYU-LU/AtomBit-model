@@ -63,7 +63,7 @@ def build(row, spec, graph):
             if key == "energy":
                 value = value.reshape(())
         if mask is not None:
-            mask = torch.as_tensor(mask)
+            mask = torch.as_tensor(np.array(mask, copy=True))
             if mask.dtype != torch.bool:
                 raise ValueError(f"{key}_mask must be boolean")
             if mask.ndim == 0:

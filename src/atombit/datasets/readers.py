@@ -58,7 +58,7 @@ def _hdf(path, split, spec):
                 for i, pos in enumerate(group["conformations"]):
                     row = dict(id=f"{name}/{i}", group=name, z=z, pos=pos.astype(float)*Bohr)
                     if energy in group:
-                        row["energy"] = float(group[energy][i])*Hartree
+                        row["energy"] = np.asarray(group[energy][i]).item()*Hartree
                     if "dft_total_gradient" in group:
                         row["forces"] = -group["dft_total_gradient"][i].astype(float)*Hartree/Bohr
                     yield row

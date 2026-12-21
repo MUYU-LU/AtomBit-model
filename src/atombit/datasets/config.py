@@ -59,6 +59,10 @@ def recipe(path):
             raise ValueError("expected integer seed and boolean periodic")
         if d["format"] not in ("extxyz","ase_db","hdf5","spice_hdf5","spice_sqlite","omc_sqlite","cache"):
             raise ValueError("unsupported dataset format")
+        if "energy_key" in d and d["format"] not in ("spice_hdf5", "cache"):
+            raise ValueError("energy_key selects a SPICE HDF5 field")
+        if graph["backend"] == "dense" and d["periodic"]:
+            raise ValueError("dense requires nonperiodic data")
         if d["format"] == "cache" and ("path" in d or "splits" in d):
             raise ValueError("offline cache uses cache.directory only")
         if "path" in d and "splits" in d:
@@ -83,6 +87,10 @@ def recipe(path):
             raise ValueError("e0 must be zero, fit, or an atomic-number mapping")
         if d["format"]=="spice_sqlite" and d["e0"]!="zero":
             raise ValueError("SPICE SQLite already stores residual energy")
+        if isinstance(d["e0"], dict):
+            numbers = {int(z) for z in d["e0"]}
+            if len(numbers) != len(d["e0"]) or not numbers.issubset(model.atom_types_map):
+                raise ValueError("invalid or duplicate atomic number in e0")
         only(d.get("loss", {}), "energy forces stress")
         if set(d.get("loss", {}))-set(targets):
             raise ValueError("loss specified for a disabled target")
@@ -98,6 +106,10 @@ def recipe(path):
         raise ValueError("shuffle must be boolean")
     only(cfg.setdefault("loader", {}), "num_workers pin_memory persistent_workers prefetch_factor")
     only(cfg.setdefault("acceleration", {}), "model_fusion cuda_graph compact buckets coverage")
+    for options, keys in ((cfg["loader"], ("pin_memory", "persistent_workers")),
+                          (cfg["acceleration"], ("cuda_graph", "compact"))):
+        if any(type(options.get(k, False)) is not bool for k in keys):
+            raise ValueError(f"expected true/false for {keys}")
     only(cfg.setdefault("training", {}), "epochs lr seed clip_grad_norm weight_decay device "
          "grad_accum save_every_steps phases")
     return cfg, model

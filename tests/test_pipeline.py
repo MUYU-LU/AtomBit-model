@@ -141,7 +141,7 @@ class Pipeline(unittest.TestCase):
             g["conformations"] = [[[1.,0,0]]]
             g["atomic_numbers"] = [1]
             g["dft_total_gradient"] = [[[2.,0,0]]]
-            g["dft_total_energy"] = [-3.]
+            g["dft_total_energy"] = [[-3.]]
             g["z"], g["pos"], g["energy"] = [1], [[1.,0,0]], -3.
         row, = records(path, "train", {"format": "spice_hdf5"})
         self.assertAlmostEqual(row["energy"], -3.*Hartree)

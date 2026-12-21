@@ -202,7 +202,7 @@ def run(config, *, checkpoint=None, split=None, output_dir=None, max_steps=None)
         if split:
             if not checkpoint:
                 raise ValueError("evaluation requires a checkpoint")
-            specs = {n: loss_spec(d, manifest["stats"][n]) for n,d in cfg["datasets"].items()}
+            specs = phases(cfg, manifest["stats"], 1)[0][4]
             report = _report(net, cfg, manifest, specs, split, device, rank, world)
             if not report:
                 raise ValueError(f"no {split} data")
