@@ -1,5 +1,7 @@
 # Training
 
+For raw structures, start with the [single-head and dual-head pipeline](pipeline.md). It provides shared preparation, cached loading, training and evaluation commands. The examples below use the original native graph CLI and low-level Python API.
+
 Run the commands from the repository root with Python 3.11. Install the package once with `python -m pip install -e .`. The examples generate harmonic pair labels locally. They exercise the interfaces without downloading a dataset or any pretrained parameters.
 
 ## Single-head CLI
@@ -36,9 +38,9 @@ python training/dual_head_step.py
 
 [dual_head_step.py](dual_head_step.py) constructs [the default architecture](../configs/spice-omc/default.yaml). The SPICE head receives energy and force labels. The OMC head also receives stress labels. The heads have separate readouts and scale/shift modules. Their gradients accumulate on one backbone before one optimizer update. This CPU example uses synthetic data, unit energy and force weights, and no checkpoint writes.
 
-For a real run, prepare each domain's energy references and scales, sampling schedule, validation split and loss weights. Build one runner per head. Save the configuration, domain references, full owner state dict and optimizer state together. Restore the same `MultiHeadAtomBit` architecture before loading the owner state dict. The CLI checkpoint loader handles single-head checkpoints.
+The [training workflow](../src/atombit/runtime/workflow.py) constructs these runners, combines gradients and saves the owner and optimizer state. Use the matching evaluation script for those checkpoints.
 
-[training-reference.yaml](../configs/spice-omc/training-reference.yaml) records the original 60-epoch schedule. It is a reference for a custom two-head loop. Passing an architecture to the single-head CLI creates one readout, even if that architecture also supports two heads.
+[training-reference.yaml](../configs/spice-omc/training-reference.yaml) records the original 60-epoch schedule. The [two-head recipe](../configs/training/spice-omc.yaml) uses these phases. Passing an architecture to the single-head CLI creates one readout, even if that architecture also supports two heads.
 
 ## Performance
 

@@ -5,8 +5,8 @@ Equivariant interatomic potential with configurable angular couplings, density p
 | Goal | Start here |
 | --- | --- |
 | Predict with pretrained weights | [Inference](inference/README.md) · [Epoch 60 weights and standalone packages](https://github.com/MUYU-LU/AtomBit-model/releases/tag/AtomBit-OFF-OMC-60M) |
-| Train and evaluate on your own graphs | [Single-head CLI](training/README.md#single-head-cli) |
-| Train two heads on a shared model | [Dual-head Python example](training/README.md#dual-head-python-api) |
+| Prepare raw structures, train and evaluate | [Cached single-head and SPICE + OMC pipelines](training/pipeline.md) |
+| Use prebuilt native manifests | [Single-head CLI](training/README.md#single-head-cli) |
 | Speed up training | [Model fusion and CUDA Graph replay](docs/training-acceleration.md) |
 | Configure angular paths and node updates | [Architecture examples](configs/coupling) |
 
@@ -16,15 +16,17 @@ The [inference walkthrough](inference/README.md) includes a CPU water example. T
 
 ## Training
 
-From the repository root, use Python 3.11 for the examples. The first three commands after installation generate synthetic inputs, train a small model and evaluate its checkpoint. The last command demonstrates a separate two-head update.
+Start in the repository root with Python 3.11. This CPU example generates molecular and periodic structures, builds neighbors once with **matscipy**, trains both heads and evaluates the held-out split.
 
 ```sh
-python -m pip install -e .
-python training/make_example.py
-python -m atombit train training/train.yaml
-python -m atombit evaluate training/evaluate.yaml
-python training/dual_head_step.py
+python -m pip install -e ".[training]"
+python training/make_pipeline_example.py
+python training/prepare.py --config configs/training/example.yaml
+python training/train.py --config configs/training/example.yaml
+python training/evaluate.py --config configs/training/example.yaml --checkpoint outputs/pipeline/dual/last.pt --split test
 ```
+
+See the [data and training guide](training/pipeline.md) for supported formats, units, train-only statistics, multi-GPU launch and resume. The [native CLI and Python examples](training/README.md) are also available.
 
 Run `python -m atombit architecture configs/spice-omc/default.yaml` to inspect the backbone and its primary readout. To construct both energy heads use
 
@@ -56,7 +58,8 @@ Both options are opt-in. The model YAML, checkpoint keys, training CLI defaults 
 | --- | --- |
 | [default.yaml](configs/spice-omc/default.yaml) | Current two-head architecture, 692,476 parameters. The first node FFN uses scalar SiLU and gates the other types. The last FFN updates only the even scalar. |
 | [no-ffn.yaml](configs/spice-omc/no-ffn.yaml) | Earlier two-head architecture used at epoch 60, 609,788 parameters. Both extra FFNs are disabled. |
-| [training-reference.yaml](configs/spice-omc/training-reference.yaml) | Historical two-head optimizer, loss weights and schedule for reference. The training CLI accepts single-head training configurations. |
+| [spice-omc.yaml](configs/training/spice-omc.yaml) | Two-head training recipe for user-provided SPICE and OMC SQLite files. |
+| [training-reference.yaml](configs/spice-omc/training-reference.yaml) | Historical two-head optimizer, loss weights and schedule for reference. |
 | [Coupling examples](configs/coupling) | Natural and full parity, different layer widths, higher angular orders, manual path selection and product trees. |
 
 Both two-head configurations use a 6 Å cutoff. For new layer-based models, omitted `eqffn` selects `gated` in hidden blocks and `scalar` in the final block. Use `eqffn: "off"` to disable an individual branch.

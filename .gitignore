@@ -10,6 +10,7 @@ outputs/
 runs/
 data/
 datasets/
+!src/atombit/datasets/
 checkpoints/
 *.pt
 *.pth

@@ -1,0 +1,7 @@
+model:
+  atom_types_map: [1]
+  cutoff: 6.0
+  hidden_dim: 8
+  layers:
+    - {node_lmax_out: 2}
+    - {node_lmax_out: 0}
