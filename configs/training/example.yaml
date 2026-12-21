@@ -1,0 +1,28 @@
+model: example-model.yaml
+output_dir: ../../outputs/pipeline/dual
+cache: {directory: ../../outputs/pipeline/dual-cache, shard_size: 2}
+graph: {backend: matscipy}
+datasets:
+  spice:
+    format: extxyz
+    path: ../../outputs/pipeline/raw/spice
+    periodic: false
+    targets: [energy, forces]
+    global_batch_size: 2
+    seed: 123
+    loss: {energy: 1, forces: 1}
+  omc:
+    format: extxyz
+    path: ../../outputs/pipeline/raw/omc
+    periodic: true
+    targets: [energy, forces, stress]
+    global_batch_size: 2
+    seed: 456
+    e0: fit
+    center_energy: true
+    force_scale: rms
+    stress_scale: rms
+    loss: {energy: 1, forces: 1, stress: 0.01}
+sampling: {epoch_reference: spice, shuffle: true}
+loader: {num_workers: 0}
+training: {device: cpu, epochs: 2, lr: 0.001, seed: 42}

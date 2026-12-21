@@ -1,0 +1,15 @@
+model: example-model.yaml
+output_dir: ../../outputs/pipeline/single
+cache: {directory: ../../outputs/pipeline/single-cache, shard_size: 2}
+datasets:
+  spice:
+    format: extxyz
+    path: ../../outputs/pipeline/raw/spice
+    periodic: false
+    targets: [energy, forces]
+    global_batch_size: 2
+    seed: 123
+    loss: {energy: 1, forces: 1}
+sampling: {epoch_reference: spice, shuffle: true}
+loader: {num_workers: 0}
+training: {device: cpu, epochs: 2, lr: 0.001, seed: 42}

@@ -1,0 +1,50 @@
+# Supply split-tagged SQLite files as described in training/pipeline.md.
+model: ../spice-omc/no-ffn.yaml
+output_dir: ../../outputs/spice-omc/fit
+cache: {directory: ../../outputs/spice-omc/cache, shard_size: 2048}
+graph: {backend: matscipy}
+datasets:
+  spice:
+    format: spice_sqlite
+    path: ../../data/spice.sqlite
+    periodic: false
+    targets: [energy, forces]
+    e0: zero  # The source already contains residual energies.
+    center_energy: true
+    force_scale: rms
+    global_batch_size: 128
+    seed: 123
+  omc:
+    format: omc_sqlite
+    path: ../../data/omc.sqlite
+    periodic: true
+    targets: [energy, forces, stress]
+    e0: fit
+    center_energy: false
+    force_scale: rms
+    stress_scale: rms
+    global_batch_size: 16
+    seed: 2026121306
+sampling: {epoch_reference: spice, cycle_secondary: true, shuffle: true}
+loader: {num_workers: 2, pin_memory: true, prefetch_factor: 2}
+acceleration: {model_fusion: off, cuda_graph: false}
+training:
+  device: cuda
+  seed: 123
+  weight_decay: 5.0e-10
+  clip_grad_norm: 1.0
+  phases:
+    - epochs: [1, 35]
+      lr: 0.001
+      weights: &initial {spice_energy: 40, spice_force: 1000, omc_energy: 5, omc_force: 125, omc_stress: 1}
+    - epochs: [36, 40]
+      lr: 0.0002
+      weights: *initial
+    - epochs: [41, 50]
+      lr: 0.0002
+      weights: &final {spice_energy: 200, spice_force: 1000, omc_energy: 25, omc_force: 125, omc_stress: 1}
+    - epochs: [51, 60]
+      lr: 0.0002
+      schedule: cosine_per_step
+      final_lr: 0.0
+      weights: *final
