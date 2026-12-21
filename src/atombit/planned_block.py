@@ -1,5 +1,6 @@
 """Executable static plans in the orthonormal 2l+1 component STF basis."""
 import math
+import os
 from collections import Counter
 from dataclasses import replace
 import torch
@@ -123,6 +124,8 @@ class PackedNorm(nn.Module):
 
 
 class Gate(nn.Module):
+    fuse_projection = False
+
     def __init__(self, plan, cfg, sizes):
         super().__init__()
         self.types = plan.gates
@@ -136,6 +139,13 @@ class Gate(nn.Module):
         nn.init.zeros_(self.head[-1].weight)
 
     def forward(self, h, angles, center, nbr, raw):
+        if (self.fuse_projection and self.training and not torch.compiler.is_compiling()
+                and tuple(self.types) == ((0, 1), (1, -1), (2, 1))):
+            from .model_ops.fusion import project_gate
+            z = project_gate(tuple(h[t] for t in self.types),
+                             (angles[0], angles[1], angles[2]), center, nbr)
+            if z is not None:
+                return torch.sigmoid(self.head(z*self.radial(raw))).split(self.sizes, -1)
         parts = []
         for idx in (center, nbr):
             for t in self.types:
@@ -167,6 +177,7 @@ class BinaryProducts(nn.Module):
 
 class EdgeGroup(nn.Module):
     """Contract a whole output type without expanding Y_l over feature channels."""
+    fast_product = False
     def __init__(self, indices, keys, kernel):
         super().__init__()
         self.indices = indices
@@ -202,15 +213,26 @@ class EdgeGroup(nn.Module):
                            angles[key[1]][:,:,None].expand(-1,-1,projected[i].shape[-1]))
                     for i,key in zip(self.indices,self.keys)]
             return torch.stack(rows,1)
+        x, maps = self.packed_inputs(projected, angles)
+        gathered = x.index_select(0,nbr)
+        if self.fast_product and self.training and not torch.compiler.is_compiling():
+            from .model_ops.edge_product import contract
+            return contract(maps, gathered)
+        return maps @ gathered
+
+    def packed_inputs(self, projected, angles):
         # Pad on nodes, before gathering neighbours. The path axis stays distinct.
         x = torch.stack([F.pad(projected[i], (0,0,0,p)) if p else projected[i]
-                         for i,p in zip(self.indices,self.pad)], 1).index_select(0,nbr)
+                         for i,p in zip(self.indices,self.pad)], 1)
         y = torch.cat([angles[b] for b in self.orders], -1)
-        maps = F.linear(y, self.angular.to(y)).view(nbr.shape[0],len(self.indices),self.dout,self.din)
-        return maps @ x
+        maps = F.linear(y, self.angular.to(y)).view(y.shape[0],len(self.indices),self.dout,self.din)
+        return x, maps
 
 
 class Message(nn.Module):
+    fuse_gain = False
+    fuse_derivatives = False
+
     def __init__(self, plan, cfg, kernel):
         super().__init__()
         self.routes = plan.routes[1]
@@ -251,10 +273,27 @@ class Message(nn.Module):
             weight = torch.cat([self.weights[i].weight for i in ids],0)
             projected.update(zip(ids,F.linear(h[x],weight).split(widths,-1)))
         a, captured = {}, {}
+        fuse = (self.fuse_gain and self.training and not torch.compiler.is_compiling()
+                and not capture and self.keep and not self.independent and bool(gates)
+                and coeff is not None and radial.is_cuda)
         for slot,(group,op) in enumerate(zip(self.batches,self.pre)):
             ids = group.indices
             w = self.widths[ids[0]]
-            value = group(projected,angles,nbr,kernel)
+            if (fuse and w == 64 and group.packed and group.din == 5
+                    and not group._forward_hooks and not group._forward_pre_hooks
+                    and not group._backward_hooks and not group._backward_pre_hooks):
+                from .model_ops.fusion import aggregate
+                x, maps = group.packed_inputs(projected, angles)
+                path_coeff = coeff.index_select(1, group.ids)
+                result = aggregate(x, maps, radial_by_width[str(w)], path_coeff,
+                                   gates[slot], center, nbr, derivatives=self.fuse_derivatives)
+                if result is not None:
+                    density = result.transpose(1, 2).flatten(2)
+                    a[self.types[slot]] = op(density * scale[:,None,None])
+                    continue
+                value = maps @ x.index_select(0, nbr)
+            else:
+                value = group(projected,angles,nbr,kernel)
             # All these scalars are shared over the spatial components. Combine
             # them before touching the much larger [edges, paths, 2L+1, width].
             gain = radial_by_width[str(w)][:,None,:] / math.sqrt(w)
@@ -439,6 +478,10 @@ def install(model, cfg):
         orders.update(t[0] for t in p.gates)
     model.angles = AngularBasis(orders)
     model.blocks = nn.ModuleList(PlannedBlock(p,cfg) for p in plans)
+    fusion = os.environ.get("ATOMBIT_TRAIN_FUSION", "off")
+    if fusion != "off":
+        from .model_ops.fusion import configure
+        configure(model, fusion)
     for index, block in enumerate(model.blocks):
         if block.plan.eqffn != "off":
             # Keep both backbone and sampler RNG identical across paired arms.

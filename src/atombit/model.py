@@ -24,6 +24,20 @@ from .readout import ScaleShift
 from .tensor_ops import scatter_add
 
 
+def grouped_edge_vectors(data, center, nbr, cell):
+    """Use one differentiable product per contiguous cell in a validated batch."""
+    delta = data.pos[center] - data.pos[nbr]
+    counts = data.cell_edge_counts
+    if counts == ():
+        return delta
+    shifts = data.shifts_int.to(data.pos.dtype)
+    if len(counts) == 1:
+        return delta - shifts @ cell[0]
+    # GraphBatch.validate verified the contiguous edge segments. Only the
+    # segment sizes are reused; cell may include differentiable strain.
+    return delta - torch.cat([x @ h for x, h in zip(shifts.split(counts), cell.unbind())])
+
+
 class AtomBit(nn.Module):
     """Legacy Cartesian or statically planned O(3) message passing."""
 
@@ -262,7 +276,8 @@ class AtomBit(nn.Module):
         if z_raw.dtype not in (torch.int32, torch.int64):
             raise TypeError("atomic numbers must use integer tensor dtype")
         invalid = (z_raw < 1) | (z_raw >= self.z_mapper.shape[0])
-        if self.cfg.layers is not None and torch.compiler.is_compiling():
+        if self.cfg.layers is not None and (torch.compiler.is_compiling() or
+                (z_raw.is_cuda and torch.cuda.is_current_stream_capturing())):
             torch._assert_async(~invalid.any(), "atomic number out of range")
             mapped = self.z_mapper[z_raw]
             torch._assert_async((mapped >= 0).all(), "unmapped atomic number")
@@ -363,12 +378,17 @@ class AtomBit(nn.Module):
         runtime_device = data.pos.device
         runtime_dtype = data.pos.dtype
 
-        if hasattr(data, "shifts_int") and data.shifts_int is not None and cell is not None:
-            current_shifts = torch.matmul(data.shifts_int.unsqueeze(1).to(dtype=runtime_dtype), cell[data.batch[center]]).squeeze(1)
+        if (getattr(data, "cell_edge_counts", None) is not None and cell is not None
+                and getattr(data, "shifts_int", None) is not None
+                and not torch.is_autocast_enabled(runtime_device.type)):
+            vec_ji = grouped_edge_vectors(data, center, nbr, cell)
         else:
-            current_shifts = torch.zeros((center.size(0), 3), device=runtime_device, dtype=runtime_dtype)
+            if hasattr(data, "shifts_int") and data.shifts_int is not None and cell is not None:
+                current_shifts = torch.matmul(data.shifts_int.unsqueeze(1).to(dtype=runtime_dtype), cell[data.batch[center]]).squeeze(1)
+            else:
+                current_shifts = torch.zeros((center.size(0), 3), device=runtime_device, dtype=runtime_dtype)
 
-        vec_ji = data.pos[center] - data.pos[nbr] - current_shifts
+            vec_ji = data.pos[center] - data.pos[nbr] - current_shifts
         q_ji = (vec_ji * vec_ji).sum(dim=-1)
         selected_q = q_ji if self.cfg.true_radial_distance else q_ji + 1e-12
         d_ji = torch.sqrt(selected_q)

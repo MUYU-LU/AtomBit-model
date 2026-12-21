@@ -12,7 +12,7 @@ from atombit.data import GraphBatch
 from gain import Candidate as GainPredictor
 from gain import _BoundGain
 
-MODEL_SHA='09544186aa340b6c15ccf89d8b0e619c24ad7abbfcfd654650959ce0f97f6ad5'
+MODEL_SHA='6b210f5d4e6397087154e8d06b161e4cd0ac0dc53dfc683a16b02380bf23555d'
 SOURCE='torch.matmul(data.shifts_int.unsqueeze(1).to(dtype=runtime_dtype), cell[data.batch[center]]).squeeze(1)'
 
 def direct_b1(shifts,pos,cell):
